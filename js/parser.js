@@ -325,7 +325,7 @@
     if (DIAPER_KEYWORDS.some((kw) => text.includes(kw))) return 'diaper';
 
     const hasWater = WATER_KEYWORDS.some((kw) => text.includes(kw));
-    const hasDietFood = FOOD_KEYWORDS.some((kw) => text.includes(kw)) || /(吃了|喝奶|喂奶|吃辅食|吃饭|吃东西|喂了)/.test(text);
+    const hasDietFood = FOOD_KEYWORDS.some((kw) => text.includes(kw)) || /(吃了|喝奶|喂奶|吃辅食|吃饭|吃东西|喂了|[炒蒸炖焖煮煎烤拌])/.test(text);
     if (hasWater && !hasDietFood) return 'water';
     if (SLEEP_KEYWORDS.some((kw) => text.includes(kw))) return 'sleep';
     if (hasDietFood) return 'diet';
@@ -334,7 +334,38 @@
     return '';
   }
 
-  function extractDietDetails(text) {
+  function extractFreeFormDishNames(text, matchedTimeText) {
+    let cleaned = String(text || '');
+    if (matchedTimeText) {
+      cleaned = cleaned.replace(matchedTimeText, ' ');
+    }
+    cleaned = cleaned
+      .replace(/(今天|今日|昨天|昨日|前天)/g, ' ')
+      .replace(/(刚才|刚刚|这会儿|现在)/g, ' ')
+      .replace(/(\d+|半|[一二两三四五六七八九十]+)\s*个?\s*(?:分钟|分|小时|钟头)\s*前/g, ' ')
+      .replace(/(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)/g, ' ')
+      .replace(/(?:小?宝宝|孩子|小朋友|娃)/g, ' ')
+      .replace(/(?:第一次吃|首次吃|新加的?|新尝试的?|新辅食)/g, ' ')
+      .replace(/(\d+(?:\.\d+)?|[一二两三四五六七八九十百]+)\s*(?:毫升|ml|ML)/g, ' ')
+      .replace(/(半|[一二两三四五六七八九十百]+|\d+(?:\.\d+)?)\s*(?:克|g|G|碗|小碗|大碗|勺|个|颗|块|片|根|条|袋|盒|份|口|瓣|粒|两)/g, ' ')
+      .replace(/(一点点?|几口|少量|大半碗|小半碗)/g, ' ')
+      .replace(/(^|[\s，,、和跟与])(?:稍微|又|还|也)?(?:给|帮|让)?(?:吃(?!饭|东西)|喝|喂(?!饭))(?:了|过|着)?(?:一点点?|点|些|一些)?/g, '$1')
+      .replace(/[。；;！!？?\s]+/g, ' ')
+      .trim();
+
+    const parts = cleaned
+      .split(/(?:和|跟|与|及|还有|以及|[、，,\/])+/)
+      .map((s) => s.replace(/^(?:了|的|点|一些|一点)+|(?:了|的|吧|呢|啊|呀)+$/g, '').trim())
+      .filter((s) => s && !/^(?:吃饭|吃东西|喂饭|东西|了|的|辅食)$/.test(s));
+
+    const unique = [];
+    parts.forEach((p) => {
+      if (!unique.includes(p)) unique.push(p);
+    });
+    return unique;
+  }
+
+  function extractDietDetails(text, matchedTimeText) {
     const foundFoods = [];
     for (const kw of FOOD_KEYWORDS) {
       if (text.includes(kw)) {
@@ -352,6 +383,7 @@
     const cleanedFoods = foundFoods.filter((f, _, arr) => {
       if (f === '奶' && arr.some((x) => x !== '奶' && x.includes('奶'))) return false;
       if (f === '饭' && arr.some((x) => x !== '饭' && x.includes('饭'))) return false;
+      if (f === '菜' && arr.some((x) => x !== '菜' && x.includes('菜'))) return false;
       return true;
     });
 
@@ -377,7 +409,14 @@
       if (roughMatch) amounts.push(roughMatch[1]);
     }
 
-    let item = cleanedFoods.join('、');
+    const freeDishes = extractFreeFormDishNames(text, matchedTimeText);
+    let item = '';
+    if (freeDishes.length > 0 && !/^(?:吃饭|喂饭)$/.test(freeDishes.join(''))) {
+      item = freeDishes.join('、');
+    } else {
+      item = cleanedFoods.join('、');
+    }
+
     let isVagueItem = false;
     if (!item) {
       if (/吃饭|吃东西|吃辅食|喂饭/.test(text)) {
@@ -675,7 +714,7 @@
     };
 
     if (category === 'diet') {
-      const d = extractDietDetails(text);
+      const d = extractDietDetails(text, timeInfo.matchedText);
       record.item = d.item;
       record.amount = d.amount;
       record.isVagueItem = d.isVagueItem;
@@ -833,7 +872,7 @@
 
     if (next.category === 'diet') {
       if (!next.time && timeInfo.startTime) next.time = timeInfo.startTime;
-      const d = extractDietDetails(text);
+      const d = extractDietDetails(text, timeInfo.matchedText);
       if ((!next.item || next.isVagueItem) && d.item && !d.isVagueItem) {
         next.item = d.item;
         next.isVagueItem = false;

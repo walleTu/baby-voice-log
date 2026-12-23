@@ -584,10 +584,11 @@
     meal: {
       title: '🍚 快捷记吃饭/辅食',
       category: 'diet',
-      items: ['米饭', '米粉', '面条', '小米粥', '鸡蛋羹', '南瓜泥', '果泥', '吃饭'],
+      items: ['米饭', '米粉', '面条', '小米粥', '鸡蛋羹', '青菜', '肉菜', '果泥'],
       amounts: ['半碗', '1小碗', '1碗', '几口', '50g', '100g'],
       defaultItem: '米饭',
       defaultAmount: '半碗',
+      multiSelectItem: true,
       supportNewFood: true
     },
     water: {
@@ -717,15 +718,23 @@
       ? `<label class="checkbox-row"><input type="checkbox" id="qaNewFoodCheck" ${quickAddDraft.isNewFood ? 'checked' : ''} /> <span>第一次吃的新食物（便于排查过敏/腹泻）</span></label>`
       : '';
 
+    const selectedItems = cfg.multiSelectItem
+      ? String(quickAddDraft.item || '').split(/[、，,]+/).map((s) => s.trim()).filter(Boolean)
+      : [quickAddDraft.item];
+
     els.qaDynamicBody.innerHTML = `
       <div>
-        <span class="qa-section-label">具体内容</span>
+        <span class="qa-section-label">常用选项（${cfg.multiSelectItem ? '可多选' : '点选'}）</span>
         <div class="qa-chip-group">
           ${cfg.items.map((it) => `
-            <button type="button" class="qa-chip ${quickAddDraft.item === it ? 'selected' : ''}" data-qa-item="${escapeHtml(it)}">${escapeHtml(it)}</button>
+            <button type="button" class="qa-chip ${selectedItems.includes(it) ? 'selected' : ''}" data-qa-item="${escapeHtml(it)}">${escapeHtml(it)}</button>
           `).join('')}
         </div>
       </div>
+      <label class="form-row">
+        <span>表格“内容”列显示（可直接输入具体菜品/内容）</span>
+        <input type="text" id="qaCustomItem" value="${escapeHtml(quickAddDraft.item)}" placeholder="${cfg.multiSelectItem ? '如：番茄炒蛋、油麦菜、米饭' : '可点上方或直接输入'}" />
+      </label>
       <div>
         <span class="qa-section-label">用量 / 时长</span>
         <div class="qa-chip-group">
@@ -736,8 +745,8 @@
       </div>
       ${newFoodHtml}
       <label class="form-row">
-        <span>自定义内容或备注（可选）</span>
-        <input type="text" id="qaCustomNote" value="${escapeHtml(quickAddDraft.note)}" placeholder="如需更细说明可在这里写" />
+        <span>备注（可选）</span>
+        <input type="text" id="qaCustomNote" value="${escapeHtml(quickAddDraft.note)}" placeholder="如：胃口很好、吃得比较慢" />
       </label>
     `;
   }
@@ -757,8 +766,11 @@
     if (!cfg) return;
     const date = els.qaDate.value || selectedDate;
     const time = els.qaTime.value || Parser.formatTimeHM(new Date());
+    const itemEl = document.getElementById('qaCustomItem');
+    const customItem = itemEl ? itemEl.value.trim() : '';
     const noteEl = document.getElementById('qaCustomNote');
     const note = noteEl ? noteEl.value.trim() : '';
+    const resolvedItem = customItem || quickAddDraft.item || cfg.defaultItem;
 
     let record = {
       date,
@@ -780,7 +792,7 @@
         record.temperature = t;
       }
     } else if (cfg.category === 'sleep') {
-      record.item = quickAddDraft.item;
+      record.item = resolvedItem;
       if (quickAddDraft.amount === '还在睡(计时)') {
         record.inProgress = true;
         record.amount = '';
@@ -795,11 +807,11 @@
         }
       }
     } else if (cfg.category === 'outdoor' || cfg.category === 'nightWake') {
-      record.item = quickAddDraft.item;
+      record.item = resolvedItem;
       record.amount = quickAddDraft.amount;
       record.durationMinutes = parseChineseDurationLabel(quickAddDraft.amount);
     } else {
-      record.item = quickAddDraft.item;
+      record.item = resolvedItem;
       record.amount = quickAddDraft.amount;
       if (cfg.supportNewFood) {
         const newFoodCheck = document.getElementById('qaNewFoodCheck');
@@ -1157,7 +1169,17 @@
     els.qaDynamicBody.addEventListener('click', (e) => {
       const itemBtn = e.target.closest('[data-qa-item]');
       if (itemBtn) {
-        quickAddDraft.item = itemBtn.getAttribute('data-qa-item');
+        const picked = itemBtn.getAttribute('data-qa-item');
+        const cfg = QUICK_CONFIG[quickAddMode];
+        if (cfg && cfg.multiSelectItem) {
+          const current = String(quickAddDraft.item || '').split(/[、，,]+/).map((s) => s.trim()).filter(Boolean);
+          const idx = current.indexOf(picked);
+          if (idx >= 0) current.splice(idx, 1);
+          else current.push(picked);
+          quickAddDraft.item = current.join('、');
+        } else {
+          quickAddDraft.item = picked;
+        }
         renderQuickAddBody();
         return;
       }
@@ -1198,7 +1220,9 @@
     });
 
     els.qaDynamicBody.addEventListener('input', (e) => {
-      if (e.target.id === 'qaCustomNote') {
+      if (e.target.id === 'qaCustomItem') {
+        quickAddDraft.item = e.target.value;
+      } else if (e.target.id === 'qaCustomNote') {
         quickAddDraft.note = e.target.value;
       } else if (e.target.id === 'qaNewFoodCheck') {
         quickAddDraft.isNewFood = e.target.checked;
@@ -1569,8 +1593,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v8')) {
-          sessionStorage.setItem('sw_reloaded_v8', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v9')) {
+          sessionStorage.setItem('sw_reloaded_v9', '1');
           window.location.reload();
         }
       });

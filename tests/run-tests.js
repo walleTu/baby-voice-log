@@ -175,6 +175,23 @@ test('吃饭与固体辅食单位识别及纯数字按克/份补充（不误用�
   const soupRes = Parser.parseUtterance('下午五点喝了一小碗排骨汤', { now: NOW });
   assert.strictEqual(soupRes.records[0].category, 'diet');
   assert.strictEqual(soupRes.records[0].amount, '1小碗');
+
+  // 任意具体菜品识别：番茄炒蛋、油麦菜、红烧排骨、清蒸鲈鱼、吃菜
+  const dish1 = Parser.parseUtterance('中午十二点吃了半碗番茄炒蛋和油麦菜', { now: NOW }).records[0];
+  assert.strictEqual(dish1.category, 'diet');
+  assert.strictEqual(dish1.item, '番茄炒蛋、油麦菜');
+  assert.strictEqual(dish1.amount, '半碗');
+  assert.deepStrictEqual(dish1.missingFields, []);
+
+  const dish2 = Parser.parseUtterance('刚才宝宝吃了红烧排骨、清蒸鲈鱼', { now: NOW }).records[0];
+  assert.strictEqual(dish2.category, 'diet');
+  assert.strictEqual(dish2.item, '红烧排骨、清蒸鲈鱼');
+  assert.deepStrictEqual(dish2.missingFields, ['amount']);
+
+  const dish3 = Parser.parseUtterance('12:00 宝宝吃菜 半碗', { now: NOW }).records[0];
+  assert.strictEqual(dish3.category, 'diet');
+  assert.strictEqual(dish3.item, '菜');
+  assert.strictEqual(dish3.amount, '半碗');
 });
 
 test('解析夜醒、户外、症状体温(含38度5)与吃药护理', () => {
