@@ -1,0 +1,18 @@
+{
+  "name": "宝宝语音日记表",
+  "short_name": "宝宝日记表",
+  "description": "纯本地存储的语音记事表格应用，自动整理宝宝饮食、喝水、睡觉并智能提示缺失项",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFF9F5",
+  "theme_color": "#FF7A59",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
