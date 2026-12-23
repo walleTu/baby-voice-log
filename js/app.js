@@ -9,10 +9,6 @@
   let selectedDate = Parser.formatDateYMD(new Date());
   let activeTab = 'daily'; // 'daily' | 'overview'
   let activeSupplementRecordId = null;
-  let isListening = false;
-  let isRequestingPermission = false;
-  let stoppedManually = false;
-  let listeningWaitTimer = null;
   let deferredInstallPrompt = null;
   let toastTimer = null;
 
@@ -53,11 +49,8 @@
     btnSpeakSummary: document.getElementById('btnSpeakSummary'),
     btnCopyTable: document.getElementById('btnCopyTable'),
     btnExportCsv: document.getElementById('btnExportCsv'),
-    voiceLiveTip: document.getElementById('voiceLiveTip'),
-    voiceLiveText: document.getElementById('voiceLiveText'),
     utteranceInput: document.getElementById('utteranceInput'),
     btnSendText: document.getElementById('btnSendText'),
-    btnMic: document.getElementById('btnMic'),
     editModal: document.getElementById('editModal'),
     btnCloseEdit: document.getElementById('btnCloseEdit'),
     editForm: document.getElementById('editForm'),
@@ -134,11 +127,23 @@
     }
 
     if (rec.category === 'diet') {
+      const itemText = rec.item || '';
+      const isMilk = /(奶|母乳|奶粉|牛奶|酸奶)/.test(itemText) && !/(米饭|米粉|粥|面|泥|菜|肉|蛋|吃饭|辅食)/.test(itemText);
+      const isSolid = Boolean(itemText) && !isMilk && !rec.isVagueItem;
+
       if (missing.includes('item')) {
-        chips.push('配方奶', '母乳', '米粉', '鸡蛋羹', '南瓜泥');
+        chips.push('配方奶', '母乳', '米饭', '米粉', '鸡蛋羹', '南瓜泥');
       }
       if (missing.includes('amount')) {
-        chips.push('90ml', '120ml', '150ml', '180ml', '半碗');
+        if (isMilk) {
+          chips.push('90ml', '120ml', '150ml', '180ml');
+        } else if (isSolid) {
+          chips.push('半碗', '1小碗', '1碗', '几口', '50g', '100g');
+        } else if (/吃|饭|辅食/.test(rec.rawText || '')) {
+          chips.push('半碗', '1小碗', '1碗', '50g', '几口');
+        } else {
+          chips.push('120ml', '150ml', '半碗', '1碗', '50g');
+        }
       }
     } else if (rec.category === 'water') {
       if (missing.includes('amount')) {
@@ -493,112 +498,6 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function resetListeningUI() {
-    isListening = false;
-    if (listeningWaitTimer) {
-      clearTimeout(listeningWaitTimer);
-      listeningWaitTimer = null;
-    }
-    els.btnMic.classList.remove('listening');
-    els.btnMic.querySelector('.mic-label').textContent = '说话';
-    els.voiceLiveTip.classList.add('hidden');
-  }
-
-  async function handleVoiceButtonClick() {
-    if (isRequestingPermission) return;
-
-    if (isListening) {
-      stoppedManually = true;
-      resetListeningUI();
-      const stopped = Speech.stopListening();
-      if (!stopped) {
-        const draft = els.utteranceInput.value.trim();
-        if (draft) {
-          handleSubmitUtterance(draft);
-        } else {
-          showToast('没有收到语音文字，请点输入框用键盘麦克风或直接打字');
-        }
-      }
-      return;
-    }
-
-    if (window.isSecureContext === false) {
-      els.utteranceInput.focus();
-      showToast('局域网普通网址无法直接开麦克风，请点输入框用手机键盘小话筒说话');
-      return;
-    }
-
-    if (!Speech.isRecognitionSupported()) {
-      els.utteranceInput.focus();
-      showToast('当前手机浏览器不支持网页直接听写，请点输入框用键盘小话筒说话');
-      return;
-    }
-
-    isRequestingPermission = true;
-    els.voiceLiveTip.classList.remove('hidden');
-    els.voiceLiveText.textContent = '请在弹出提示中点击“允许”开启麦克风...';
-
-    const perm = await Speech.requestMicrophonePermission();
-    isRequestingPermission = false;
-
-    if (!perm.granted) {
-      els.voiceLiveTip.classList.add('hidden');
-      els.utteranceInput.focus();
-      showToast(perm.message);
-      return;
-    }
-
-    let sessionSubmitted = false;
-    let hadSpeechError = false;
-    stoppedManually = false;
-    isListening = true;
-    els.btnMic.classList.add('listening');
-    els.btnMic.querySelector('.mic-label').textContent = '完成';
-    els.voiceLiveTip.classList.remove('hidden');
-    els.voiceLiveText.textContent = activeSupplementRecordId
-      ? '请直接说出要补充的内容...'
-      : '正在听，请说宝宝饮食、喝水、睡觉情况...';
-
-    listeningWaitTimer = setTimeout(() => {
-      if (isListening && !els.utteranceInput.value.trim()) {
-        els.voiceLiveText.textContent = '暂未识别出文字，可点输入框用键盘语音，或点完成退出';
-      }
-    }, 3500);
-
-    const started = Speech.startListening({
-      micAlreadyGranted: !perm.fallbackDirect,
-      onInterim: (transcript) => {
-        if (transcript) {
-          els.voiceLiveText.textContent = transcript;
-          els.utteranceInput.value = transcript;
-          autoResizeTextarea();
-        }
-      },
-      onError: (msg) => {
-        hadSpeechError = true;
-        showToast(msg);
-      },
-      onEnd: (finalText) => {
-        const wasManualStop = stoppedManually;
-        stoppedManually = false;
-        resetListeningUI();
-        if (sessionSubmitted) return;
-        const textToSubmit = (finalText || els.utteranceInput.value || '').trim();
-        if (textToSubmit) {
-          sessionSubmitted = true;
-          els.utteranceInput.value = textToSubmit;
-          handleSubmitUtterance(textToSubmit);
-        } else if (wasManualStop && !hadSpeechError) {
-          showToast('没有收到语音文字，请点输入框用键盘麦克风或直接打字');
-        }
-      }
-    });
-
-    if (!started) {
-      resetListeningUI();
-    }
-  }
-
   function bindEvents() {
     els.btnPrevDay.addEventListener('click', () => shiftSelectedDate(-1));
     els.btnNextDay.addEventListener('click', () => shiftSelectedDate(1));
@@ -761,7 +660,6 @@
     });
 
     els.btnSendText.addEventListener('click', () => handleSubmitUtterance(els.utteranceInput.value));
-    els.btnMic.addEventListener('click', handleVoiceButtonClick);
 
     // 编辑弹窗
     els.editCategory.addEventListener('change', syncEditModalCategoryFields);
@@ -905,8 +803,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v5')) {
-          sessionStorage.setItem('sw_reloaded_v5', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v6')) {
+          sessionStorage.setItem('sw_reloaded_v6', '1');
           window.location.reload();
         }
       });

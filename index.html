@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <div class="app-shell">
@@ -125,9 +125,9 @@
             <tbody id="dailyTableBody"></tbody>
           </table>
           <div id="emptyDailyState" class="empty-state hidden">
-            <p class="empty-emoji">🎙️</p>
+            <p class="empty-emoji">📝</p>
             <p class="empty-title">这一天还没有记录</p>
-            <p class="empty-desc">点底部麦克风说说宝宝吃奶、喝水或睡觉情况，会自动生成表格。</p>
+            <p class="empty-desc">点下方输入框打字，或用手机键盘自带小话筒说宝宝饮食、喝水或睡觉，会自动生成表格。</p>
             <div class="empty-actions">
               <button id="btnLoadSample" class="secondary-btn" type="button">填入示例体验</button>
             </div>
@@ -157,28 +157,20 @@
       </section>
     </main>
 
-    <!-- 底部语音与输入控制区 -->
+    <!-- 底部输入控制区 -->
     <footer class="voice-dock">
-      <div id="voiceLiveTip" class="voice-live-tip hidden">
-        <span class="pulse-dot"></span>
-        <span id="voiceLiveText">正在聆听，请说宝宝今天的饮食、喝水或睡觉...</span>
-      </div>
       <div class="quick-phrases" id="quickPhrases">
-        <button class="phrase-chip" type="button" data-phrase="早上八点半喝了150毫升奶粉，九点喝水30毫升，十点睡到十一点半">✨ 试说完整的一句</button>
-        <button class="phrase-chip" type="button" data-phrase="刚才喝了水">❓ 试说缺漏触发提醒</button>
+        <button class="phrase-chip" type="button" data-phrase="早上八点半喝了150毫升奶粉，中午十二点吃了半碗米饭，下午两点睡到三点半">✨ 试记完整的一句</button>
+        <button class="phrase-chip" type="button" data-phrase="宝宝吃饭了">❓ 试记缺漏触发提醒</button>
       </div>
       <div class="input-row">
         <textarea
           id="utteranceInput"
           rows="1"
-          placeholder="点说话，或打字/键盘语音..."
+          placeholder="输入或用键盘小话筒说话..."
           aria-label="语音或文字输入内容"
         ></textarea>
-        <button id="btnSendText" class="send-btn" type="button">生成</button>
-        <button id="btnMic" class="mic-btn" type="button" aria-label="语音输入">
-          <span class="mic-icon">🎤</span>
-          <span class="mic-label">说话</span>
-        </button>
+        <button id="btnSendText" class="send-btn" type="button">生成表格</button>
       </div>
     </footer>
   </div>
@@ -225,7 +217,7 @@
           </label>
           <label>
             <span>用量 / 时长</span>
-            <input type="text" id="editAmount" placeholder="如：150ml、半碗、1小时30分钟" />
+            <input type="text" id="editAmount" placeholder="如：150ml、半碗、50g、1小时" />
           </label>
         </div>
         <label class="checkbox-row hidden" id="editInProgressWrap">
@@ -307,7 +299,7 @@
           <p>点击右上角菜单 ⋮ → 选择“添加到主屏幕”或“安装应用”，即可像普通 App 一样全屏打开。</p>
         </div>
         <button id="btnTriggerNativeInstall" class="primary-btn full-width hidden" type="button">立即安装到桌面</button>
-        <p class="guide-tip">提示：如果当前手机浏览器不支持网页直接录音，点击底部输入框后，点手机键盘自带的“小话筒”一样可以流畅语音记事。</p>
+        <p class="guide-tip">提示：录入时直接点击底部输入框，再点手机键盘自带的“小话筒”就能流畅语音输入，不挑浏览器。</p>
       </div>
     </div>
   </div>
@@ -315,9 +307,9 @@
   <!-- 轻提示 Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/parser.js?v=5"></script>
-  <script src="./js/storage.js?v=5"></script>
-  <script src="./js/speech.js?v=5"></script>
-  <script src="./js/app.js?v=5"></script>
+  <script src="./js/parser.js?v=6"></script>
+  <script src="./js/storage.js?v=6"></script>
+  <script src="./js/speech.js?v=6"></script>
+  <script src="./js/app.js?v=6"></script>
 </body>
 </html>

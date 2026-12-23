@@ -32,10 +32,12 @@
   const FOOD_KEYWORDS = [
     '配方奶', '奶粉', '母乳', '牛奶', '酸奶', '夜奶', '喝奶', '吃奶',
     '南瓜泥', '胡萝卜泥', '苹果泥', '香蕉泥', '红薯泥', '土豆泥', '果泥', '菜泥', '肉泥', '鱼泥', '肝泥', '虾泥',
-    '米糊', '米粉', '稀饭', '小米粥', '白粥', '粥', '面条', '烂面', '馄饨', '饺子',
-    '蛋黄', '蒸蛋', '鸡蛋羹', '鸡蛋', '溶豆', '泡芙', '饼干', '奶酪', '小馒头',
-    '牛肉', '猪肉', '鸡肉', '鱼肉', '虾仁', '青菜', '西兰花', '菠菜', '水果', '苹果', '香蕉', '蓝莓', '梨',
-    '辅食', '钙', '奶'
+    '米糊', '米粉', '稀饭', '小米粥', '白粥', '米饭', '软饭', '粥', '面条', '烂面', '馄饨', '饺子', '包子', '馒头', '面包',
+    '蛋黄', '蒸蛋', '鸡蛋羹', '鸡蛋', '溶豆', '泡芙', '饼干', '奶酪', '小馒头', '豆腐',
+    '排骨汤', '鸡汤', '鱼汤', '汤',
+    '牛肉', '猪肉', '鸡肉', '鱼肉', '虾仁', '青菜', '西兰花', '菠菜', '胡萝卜', '西红柿', '玉米', '红薯', '土豆',
+    '水果', '苹果', '香蕉', '蓝莓', '草莓', '葡萄', '梨', '牛油果',
+    '辅食', '吃饭', '饭', '菜', '肉', '鱼', '虾', '钙', '奶'
   ];
 
   const WATER_KEYWORDS = ['喝水', '饮水', '白开水', '温开水', '温水', '凉白开', '喂水', '水'];
@@ -338,7 +340,7 @@
       if (Number.isFinite(val) && val > 0) amounts.push(`${val}ml`);
     }
 
-    const solidUnitRegex = /(半|[一二两三四五六七八九十百]+|\d+(?:\.\d+)?)\s*(克|g|G|碗|小碗|勺|个|颗|块|片|根|条|袋|盒)/g;
+    const solidUnitRegex = /(半|[一二两三四五六七八九十百]+|\d+(?:\.\d+)?)\s*(克|g|G|碗|小碗|大碗|勺|个|颗|块|片|根|条|袋|盒|份|口|瓣|粒|两)/g;
     while ((m = solidUnitRegex.exec(text)) !== null) {
       const numStr = m[1] === '半' ? '半' : chineseIntToNumber(m[1]);
       const unit = m[2].toLowerCase() === 'g' ? 'g' : m[2];
@@ -349,7 +351,7 @@
 
     // 特殊表达："吃了一点" / "喝了几口"
     if (amounts.length === 0) {
-      const roughMatch = text.match(/(一点点?|几口|半天|少量)/);
+      const roughMatch = text.match(/(一点点?|几口|少量|大半碗|小半碗)/);
       if (roughMatch) {
         amounts.push(roughMatch[1]);
       }
@@ -360,9 +362,11 @@
     let isVagueItem = false;
     if (!item) {
       if (/吃饭|吃东西|吃辅食|喂饭/.test(text)) {
-        item = /辅食/.test(text) ? '辅食' : '饮食(待明确)';
-        isVagueItem = true;
+        item = /辅食/.test(text) ? '辅食' : (/吃饭|喂饭/.test(text) ? '吃饭' : '饮食(待明确)');
+        isVagueItem = !/吃饭|喂饭/.test(text);
       }
+    } else if (item === '饭') {
+      item = '米饭';
     }
 
     return {
@@ -698,9 +702,15 @@
       if (!next.amount && d.amount) {
         next.amount = d.amount;
       }
-      // 如果用户直接说纯数字比如 "150"，在补充奶量上下文中视为 ml
-      if (!next.amount && /^\d{2,3}$/.test(text)) {
-        next.amount = `${text}ml`;
+      // 只有喝奶/液态饮品才把纯数字按 ml 处理；吃饭/辅食按克(g)或份处理
+      if (!next.amount && /^\d{1,3}$/.test(text)) {
+        const isLiquidDiet = /(奶|母乳|奶粉|牛奶|酸奶|汤)/.test(next.item || '') && !/(米饭|米粉|粥|面|泥|菜|肉|蛋)/.test(next.item || '');
+        if (isLiquidDiet) {
+          next.amount = `${text}ml`;
+        } else {
+          const numVal = Number(text);
+          next.amount = numVal >= 10 ? `${text}g` : `${text}份`;
+        }
       }
     } else if (next.category === 'water') {
       if (!next.time && timeInfo.startTime) {

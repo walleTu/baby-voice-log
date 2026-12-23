@@ -1,7 +1,4 @@
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
 const Parser = require('../js/parser.js');
 const Storage = require('../js/storage.js');
 
@@ -151,174 +148,32 @@ test('纯本地存储读写、当日大项缺失检测、汇总统计与CSV导�
   assert.strictEqual(restored.records.length, 3);
 });
 
-function loadSpeechInSandbox(SpeechRecognitionMock, navMock) {
-  const code = fs.readFileSync(path.join(__dirname, '../js/speech.js'), 'utf8');
-  const win = {
-    SpeechRecognition: SpeechRecognitionMock,
-    navigator: navMock || {},
-    setTimeout,
-    clearTimeout
-  };
-  win.window = win;
-  vm.runInNewContext(code, win);
-  return win.BabySpeech;
-}
+test('吃饭与固体辅食单位识别及纯数字按克/份补充（不误用毫升）', () => {
+  const res1 = Parser.parseUtterance('中午十二点吃了半碗米饭', { now: NOW });
+  assert.strictEqual(res1.records.length, 1);
+  assert.strictEqual(res1.records[0].category, 'diet');
+  assert.strictEqual(res1.records[0].item, '米饭');
+  assert.strictEqual(res1.records[0].amount, '半碗');
+  assert.deepStrictEqual(res1.records[0].missingFields, []);
 
-async function runAsyncTests() {
-  // 1. 模拟点击“完成”后浏览器不触发 onend 的卡死场景，验证兜底自动结束并交回临时识别内容
-  await new Promise((resolve, reject) => {
-    let aborted = false;
-    let instance = null;
-    class HungStopRecognition {
-      start() {
-        instance = this;
-      }
-      stop() {
-        // 故意不触发 onend
-      }
-      abort() {
-        aborted = true;
-      }
-    }
-    const Speech = loadSpeechInSandbox(HungStopRecognition);
-    let endedText = null;
-    Speech.startListening({
-      onEnd: (text) => {
-        endedText = text;
-      }
-    });
-    instance.onresult({
-      resultIndex: 0,
-      results: [{ isFinal: false, 0: { transcript: '刚才喝水50毫升' } }]
-    });
-    const stopped = Speech.stopListening();
-    assert.strictEqual(stopped, true);
-    setTimeout(() => {
-      try {
-        assert.strictEqual(aborted, true);
-        assert.strictEqual(endedText, '刚才喝水50毫升');
-        assert.strictEqual(Speech.stopListening(), false);
-        passed += 1;
-        console.log('PASS: 语音点击完成时若浏览器卡住能兜底结束并交回已识别文本');
-        resolve();
-      } catch (e) {
-        reject(e);
-      }
-    }, 260);
-  });
+  // "宝宝吃饭了" 缺失时间和分量，补充纯数字 "80" 应按 "80g" 而不是 "80ml"
+  let eatRec = Parser.parseUtterance('宝宝吃饭了', { now: NOW }).records[0];
+  assert.strictEqual(eatRec.item, '吃饭');
+  assert.deepStrictEqual(eatRec.missingFields, ['time', 'amount']);
+  eatRec = Parser.applySupplement(eatRec, '刚才', NOW);
+  eatRec = Parser.applySupplement(eatRec, '80', NOW);
+  assert.strictEqual(eatRec.amount, '80g');
+  assert.deepStrictEqual(eatRec.missingFields, []);
 
-  // 2. 模拟 start() 同步抛错时立即回调 onError 和 onEnd，按钮不卡在“完成”
-  await new Promise((resolve, reject) => {
-    class ThrowStartRecognition {
-      start() {
-        throw new Error('not allowed');
-      }
-    }
-    const Speech = loadSpeechInSandbox(ThrowStartRecognition);
-    let errorMsg = '';
-    let ended = false;
-    const rec = Speech.startListening({
-      onError: (msg) => { errorMsg = msg; },
-      onEnd: () => { ended = true; }
-    });
-    try {
-      assert.strictEqual(rec, null);
-      assert.ok(errorMsg.length > 0);
-      assert.strictEqual(ended, true);
-      assert.strictEqual(Speech.stopListening(), false);
-      passed += 1;
-      console.log('PASS: 语音启动失败时不会卡在“完成”状态');
-      resolve();
-    } catch (e) {
-      reject(e);
-    }
-  });
+  // 喝奶补充纯数字 "150" 仍按 "150ml"
+  let milkRec = Parser.parseUtterance('刚才喝了奶粉', { now: NOW }).records[0];
+  milkRec = Parser.applySupplement(milkRec, '150', NOW);
+  assert.strictEqual(milkRec.amount, '150ml');
 
-  // 3. 模拟 onerror 后未触发 onend 时能兜底重置状态
-  await new Promise((resolve, reject) => {
-    let instance = null;
-    class ErrorNoEndRecognition {
-      start() { instance = this; }
-      stop() {}
-      abort() {}
-    }
-    const Speech = loadSpeechInSandbox(ErrorNoEndRecognition);
-    let errorMsg = '';
-    let ended = false;
-    Speech.startListening({
-      onError: (msg) => { errorMsg = msg; },
-      onEnd: () => { ended = true; }
-    });
-    instance.onerror({ error: 'network' });
-    setTimeout(() => {
-      try {
-        assert.ok(errorMsg.includes('网络'));
-        assert.strictEqual(ended, true);
-        passed += 1;
-        console.log('PASS: 语音识别报错未触发结束事件时能自动重置');
-        resolve();
-      } catch (e) {
-        reject(e);
-      }
-    }, 200);
-  });
-
-  // 4. 主动申请麦克风权限：允许后自动释放音轨；拒绝时给出清晰引导；若已允许仍报 not-allowed 则提示浏览器不支持听写
-  {
-    let trackStopped = false;
-    const SpeechAllowed = loadSpeechInSandbox(
-      class {
-        start() {
-          this.onerror({ error: 'not-allowed' });
-        }
-        stop() {}
-        abort() {}
-      },
-      {
-        mediaDevices: {
-          getUserMedia: async () => ({
-            getTracks: () => [{ stop: () => { trackStopped = true; } }]
-          })
-        }
-      }
-    );
-    const permOk = await SpeechAllowed.requestMicrophonePermission();
-    assert.strictEqual(permOk.granted, true);
-    assert.strictEqual(permOk.fallbackDirect, false);
-    assert.strictEqual(trackStopped, true);
-
-    let errAfterGrant = '';
-    await new Promise((resolve) => {
-      SpeechAllowed.startListening({
-        micAlreadyGranted: true,
-        onError: (msg) => { errAfterGrant = msg; },
-        onEnd: resolve
-      });
-    });
-    assert.ok(errAfterGrant.includes('麦克风已开启'));
-    passed += 1;
-    console.log('PASS: 主动申请麦克风权限成功释放音轨，且能区分浏览器不支持网页听写');
-
-    const SpeechDenied = loadSpeechInSandbox(null, {
-      mediaDevices: {
-        getUserMedia: async () => {
-          const e = new Error('denied');
-          e.name = 'NotAllowedError';
-          throw e;
-        }
-      }
-    });
-    const permDenied = await SpeechDenied.requestMicrophonePermission();
-    assert.strictEqual(permDenied.granted, false);
-    assert.ok(permDenied.message.includes('没有获得麦克风权限'));
-    passed += 1;
-    console.log('PASS: 拒绝麦克风权限时给出明确的手机设置与键盘语音引导');
-  }
-
-  console.log(`\n共通过 ${passed} 项测试`);
-}
-
-runAsyncTests().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
+  // 喝汤归类为饮食而不是喝水
+  const soupRes = Parser.parseUtterance('下午五点喝了一小碗排骨汤', { now: NOW });
+  assert.strictEqual(soupRes.records[0].category, 'diet');
+  assert.strictEqual(soupRes.records[0].amount, '1小碗');
 });
+
+console.log(`\n共通过 ${passed} 项测试`);

@@ -604,38 +604,21 @@ html, body {
 }
 
 .send-btn {
-  height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-soft);
-  color: var(--primary-dark);
-  font-weight: 700;
-  font-size: 13px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.mic-btn {
   height: 44px;
-  padding: 0 14px;
+  padding: 0 16px;
   border: none;
   border-radius: 14px;
   background: linear-gradient(135deg, #FF9A76, #FF6B6B);
   color: #FFF;
   font-weight: 700;
   font-size: 13px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(255, 107, 107, 0.35);
   flex-shrink: 0;
 }
 
-.mic-btn.listening {
-  background: linear-gradient(135deg, #EF4444, #DC2626);
-  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.28);
+.send-btn:active {
+  transform: scale(0.97);
 }
 
 .modal-backdrop {
