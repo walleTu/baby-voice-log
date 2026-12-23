@@ -13,8 +13,16 @@
   --water-bg: #E7FAF8;
   --sleep: #7C6FF0;
   --sleep-bg: #F1EFFF;
+  --nightwake: #6366F1;
+  --nightwake-bg: #EEF2FF;
   --diaper: #E59838;
   --diaper-bg: #FFF5E4;
+  --outdoor: #22C55E;
+  --outdoor-bg: #ECFDF5;
+  --symptom: #EF4444;
+  --symptom-bg: #FEE2E2;
+  --medicine: #0EA5E9;
+  --medicine-bg: #E0F2FE;
   --other: #6B8EAD;
   --other-bg: #EEF4FA;
   --warn: #D97706;
@@ -117,10 +125,10 @@ html, body {
 
 .main-content {
   flex: 1;
-  padding: 12px 14px 156px;
+  padding: 12px 14px 158px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 
 .date-bar {
@@ -165,6 +173,38 @@ html, body {
   font-family: inherit;
 }
 
+.active-sleep-banner {
+  background: linear-gradient(135deg, #EEF2FF, #E0E7FF);
+  border: 1.5px solid #818CF8;
+  border-radius: 14px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.active-sleep-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3730A3;
+}
+
+.wake-btn {
+  border: none;
+  background: #4F46E5;
+  color: #FFF;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -175,8 +215,8 @@ html, body {
   text-align: left;
   background: var(--surface);
   border: 1.5px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 9px;
+  border-radius: 14px;
+  padding: 9px 8px;
   cursor: pointer;
   transition: transform 0.12s ease, border-color 0.15s ease;
 }
@@ -190,25 +230,35 @@ html, body {
   background: #FFFBEB;
 }
 
+.summary-card.alert-card {
+  border-color: #F87171;
+  background: #FEF2F2;
+}
+
 .summary-head {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-bottom: 4px;
+  gap: 4px;
+  margin-bottom: 3px;
 }
 
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 .dot-diet { background: var(--diet); }
 .dot-water { background: var(--water); }
 .dot-sleep { background: var(--sleep); }
+.dot-diaper { background: var(--diaper); }
+.dot-outdoor { background: var(--outdoor); }
+.dot-symptom { background: var(--symptom); }
 
 .summary-title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .summary-status {
@@ -227,7 +277,7 @@ html, body {
 }
 
 .summary-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
   margin-top: 2px;
   white-space: nowrap;
@@ -305,14 +355,14 @@ html, body {
   background: var(--warn-bg);
   border: 1px solid #FCD34D;
   border-radius: 14px;
-  padding: 10px 12px;
+  padding: 9px 12px;
 }
 
 .missing-banner-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12.5px;
   color: #92400E;
   margin-bottom: 4px;
 }
@@ -346,7 +396,7 @@ html, body {
 }
 
 .table-header {
-  padding: 10px 12px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
@@ -365,12 +415,13 @@ html, body {
 .tab-btn {
   border: none;
   background: transparent;
-  padding: 5px 10px;
+  padding: 5px 9px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .tab-btn.active {
@@ -381,7 +432,7 @@ html, body {
 
 .table-actions {
   display: flex;
-  gap: 6px;
+  gap: 5px;
 }
 
 .mini-btn {
@@ -393,9 +444,41 @@ html, body {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .mini-btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFF;
+}
+
+.filter-bar {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid #F7ECE5;
+  scrollbar-width: none;
+}
+
+.filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: #FFFBF8;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-pill.active {
   background: var(--primary);
   border-color: var(--primary);
   color: #FFF;
@@ -413,7 +496,7 @@ html, body {
 }
 
 #overviewTable {
-  min-width: 460px;
+  min-width: 660px;
 }
 
 .data-table th {
@@ -447,24 +530,44 @@ html, body {
 
 .cat-badge {
   display: inline-block;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
 }
 .badge-diet { background: var(--diet-bg); color: #C2410C; }
 .badge-water { background: var(--water-bg); color: #0F766E; }
 .badge-sleep { background: var(--sleep-bg); color: #5B21B6; }
+.badge-nightwake { background: var(--nightwake-bg); color: #3730A3; }
 .badge-diaper { background: var(--diaper-bg); color: #B45309; }
+.badge-outdoor { background: var(--outdoor-bg); color: #15803D; }
+.badge-symptom { background: var(--symptom-bg); color: #B91C1C; }
+.badge-medicine { background: var(--medicine-bg); color: #0369A1; }
 .badge-other { background: var(--other-bg); color: #1E40AF; }
+
+.new-food-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  color: #B45309;
+  background: #FEF3C7;
+  padding: 0 4px;
+  border-radius: 4px;
+  margin-left: 3px;
+}
+
+.fever-val {
+  color: #DC2626;
+  font-weight: 700;
+}
 
 .status-ok {
   color: var(--ok);
   background: var(--ok-bg);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 999px;
   white-space: nowrap;
 }
@@ -472,9 +575,9 @@ html, body {
 .status-warn {
   color: #B45309;
   background: var(--warn-bg);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 999px;
   white-space: nowrap;
 }
@@ -485,12 +588,12 @@ html, body {
 }
 
 .empty-state {
-  padding: 28px 16px;
+  padding: 26px 16px;
   text-align: center;
 }
 
 .empty-emoji {
-  font-size: 32px;
+  font-size: 30px;
   margin: 0 0 6px;
 }
 
@@ -511,6 +614,161 @@ html, body {
   justify-content: center;
 }
 
+/* 溯源与就医面板 */
+.trace-panel {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.trace-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trace-range-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.trace-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trace-alert-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trace-alert-item.high {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
+}
+
+.trace-alert-item.warn {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FCD34D;
+}
+
+.trace-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trace-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.baseline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.baseline-item {
+  background: #FFFBF8;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.baseline-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.baseline-today {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 2px 0;
+}
+
+.baseline-compare {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.med-interval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.med-interval-item {
+  background: var(--medicine-bg);
+  color: #0C4A6E;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.trace-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-left: 2px solid var(--border);
+  margin-left: 6px;
+  padding-left: 12px;
+}
+
+.timeline-row {
+  position: relative;
+  background: #FFFBF8;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.timeline-row::before {
+  content: '';
+  position: absolute;
+  left: -17px;
+  top: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.timeline-row.is-symptom::before { background: var(--symptom); }
+.timeline-row.is-medicine::before { background: var(--medicine); }
+
+.timeline-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.timeline-main {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.trace-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 8px 0;
+}
+
+/* 底部输入与快捷记条 */
 .voice-dock {
   position: fixed;
   bottom: 0;
@@ -526,54 +784,44 @@ html, body {
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.06);
 }
 
-.voice-live-tip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: #FFF0EB;
-  color: #C2410C;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 10px;
-  border-radius: 10px;
-  margin-bottom: 6px;
-}
-
-.pulse-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--primary);
-  animation: pulse 1.1s infinite ease-in-out;
-  flex-shrink: 0;
-}
-
-@keyframes pulse {
-  0%, 100% { transform: scale(0.9); opacity: 0.7; }
-  50% { transform: scale(1.35); opacity: 1; }
-}
-
-.quick-phrases {
+.quick-add-strip {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 6px;
+  padding-bottom: 7px;
   scrollbar-width: none;
 }
 
-.quick-phrases::-webkit-scrollbar {
+.quick-add-strip::-webkit-scrollbar {
   display: none;
 }
 
-.phrase-chip {
+.quick-add-pill {
   flex-shrink: 0;
   border: 1px solid var(--border);
   background: var(--bg);
-  color: var(--text-muted);
+  color: var(--text);
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.quick-add-pill:active {
+  transform: scale(0.96);
+}
+
+.quick-add-pill.alert-pill {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #B91C1C;
+}
+
+.quick-add-pill.med-pill {
+  background: #F0F9FF;
+  border-color: #BAE6FD;
+  color: #0369A1;
 }
 
 .input-row {
@@ -605,7 +853,7 @@ html, body {
 
 .send-btn {
   height: 44px;
-  padding: 0 16px;
+  padding: 0 14px;
   border: none;
   border-radius: 14px;
   background: linear-gradient(135deg, #FF9A76, #FF6B6B);
@@ -619,6 +867,62 @@ html, body {
 
 .send-btn:active {
   transform: scale(0.97);
+}
+
+/* 快捷记一笔弹窗内部样式 */
+.qa-dynamic-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qa-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  display: block;
+}
+
+.qa-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.qa-chip {
+  border: 1.5px solid var(--border);
+  background: #FFFBF8;
+  color: var(--text);
+  border-radius: 10px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qa-chip.selected {
+  border-color: var(--primary);
+  background: #FFF0EB;
+  color: var(--primary-dark);
+}
+
+.temp-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.step-btn {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .modal-backdrop {
@@ -681,6 +985,7 @@ html, body {
 }
 
 .modal-form input[type="text"],
+.modal-form input[type="number"],
 .modal-form input[type="date"],
 .modal-form input[type="time"],
 .modal-form select {
@@ -737,13 +1042,13 @@ html, body {
 
 .secondary-btn {
   height: 38px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-soft);
   color: var(--text);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12.5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -764,6 +1069,10 @@ html, body {
 
 .full-width {
   width: 100%;
+}
+
+.full-span {
+  grid-column: span 2;
 }
 
 .divider {

@@ -137,7 +137,7 @@ test('纯本地存储读写、当日大项缺失检测、汇总统计与CSV导�
   assert.strictEqual(sum2.isComplete, true);
 
   const csv = Storage.buildDailyCSV(state2.records, '2026-12-23');
-  assert.ok(csv.startsWith('\uFEFF日期,时间,类别,具体内容,用量/时长,完整状态'));
+  assert.ok(csv.startsWith('\uFEFF日期,时间,类别,具体内容,用量/时长/度数,完整状态'));
   assert.ok(csv.includes('150ml'));
   assert.ok(csv.includes('40ml'));
   assert.ok(csv.includes('1小时30分钟'));
@@ -174,6 +174,73 @@ test('吃饭与固体辅食单位识别及纯数字按克/份补充（不误用�
   const soupRes = Parser.parseUtterance('下午五点喝了一小碗排骨汤', { now: NOW });
   assert.strictEqual(soupRes.records[0].category, 'diet');
   assert.strictEqual(soupRes.records[0].amount, '1小碗');
+});
+
+test('解析夜醒、户外、症状体温(含38度5)与吃药护理', () => {
+  const nw = Parser.parseUtterance('凌晨两点半夜醒哭闹20分钟', { now: NOW }).records[0];
+  assert.strictEqual(nw.category, 'nightWake');
+  assert.strictEqual(nw.time, '02:30');
+  assert.strictEqual(nw.amount, '20分钟');
+  assert.deepStrictEqual(nw.missingFields, []);
+
+  let od = Parser.parseUtterance('下午四点去公园户外', { now: NOW }).records[0];
+  assert.strictEqual(od.category, 'outdoor');
+  assert.strictEqual(od.time, '16:00');
+  assert.deepStrictEqual(od.missingFields, ['duration']);
+  od = Parser.applySupplement(od, '45分钟', NOW);
+  assert.strictEqual(od.amount, '45分钟');
+  assert.deepStrictEqual(od.missingFields, []);
+
+  const sym1 = Parser.parseUtterance('早上九点发烧38度5，流鼻涕', { now: NOW }).records[0];
+  assert.strictEqual(sym1.category, 'symptom');
+  assert.strictEqual(sym1.temperature, 38.5);
+  assert.strictEqual(sym1.amount, '38.5℃');
+  assert.deepStrictEqual(sym1.missingFields, []);
+
+  let symMissing = Parser.parseUtterance('刚才发烧了', { now: NOW }).records[0];
+  assert.strictEqual(symMissing.category, 'symptom');
+  assert.deepStrictEqual(symMissing.missingFields, ['temperature']);
+  symMissing = Parser.applySupplement(symMissing, '三十九度二', NOW);
+  assert.strictEqual(symMissing.temperature, 39.2);
+  assert.strictEqual(symMissing.amount, '39.2℃');
+  assert.deepStrictEqual(symMissing.missingFields, []);
+
+  const med = Parser.parseUtterance('九点十五喂了5毫升美林', { now: NOW }).records[0];
+  assert.strictEqual(med.category, 'medicine');
+  assert.strictEqual(med.time, '09:15');
+  assert.strictEqual(med.item, '美林');
+  assert.strictEqual(med.amount, '5ml');
+  assert.deepStrictEqual(med.missingFields, []);
+});
+
+test('多日对比告警、用药间隔核对、48小时溯源时间线与就医摘要', () => {
+  const mem = createMockStorage();
+  const samples = Storage.getSampleRecords('2026-12-23');
+  Storage.addRecords(samples, mem);
+  // 再加一次美林，验证间隔计算
+  const secondMed = Parser.parseUtterance('下午一点四十五喂了5毫升美林', { now: NOW }).records[0];
+  Storage.addRecords([secondMed], mem);
+
+  const state = Storage.loadState(mem);
+  const report = Storage.buildComparisonReport(state.records, '2026-12-23', ['diet', 'water', 'sleep']);
+  assert.strictEqual(report.current.maxTemp, 38.6);
+  assert.strictEqual(report.current.nightWakeCount, 1);
+  assert.strictEqual(report.baseline.daysCount, 1);
+  assert.strictEqual(report.baseline.avgMilkMl, 160);
+  assert.ok(report.alerts.some((a) => a.text.includes('38.6℃')));
+  assert.ok(report.alerts.some((a) => a.text.includes('偏稀')));
+
+  const trace = Storage.buildSymptomTrace(state.records, '2026-12-23');
+  assert.strictEqual(trace.newFoods.length, 1);
+  assert.strictEqual(trace.outdoors.length, 1);
+  assert.strictEqual(trace.medicineIntervals.length, 1);
+  assert.strictEqual(trace.medicineIntervals[0].medicine, '美林');
+  assert.strictEqual(trace.medicineIntervals[0].intervalText, '4小时30分钟');
+
+  const docText = Storage.buildDoctorSummaryText(state.records, '2026-12-23', ['diet', 'water', 'sleep'], '团子');
+  assert.ok(docText.includes('团子症状与日常护理记录'));
+  assert.ok(docText.includes('38.6℃'));
+  assert.ok(docText.includes('近3天新增尝试食物'));
 });
 
 console.log(`\n共通过 ${passed} 项测试`);

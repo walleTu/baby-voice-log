@@ -82,6 +82,9 @@
       durationMinutes: Number(rec.durationMinutes) || 0,
       item: rec.item || '',
       amount: rec.amount || '',
+      temperature: rec.temperature !== undefined && rec.temperature !== null ? Number(rec.temperature) : null,
+      needsTemp: Boolean(rec.needsTemp),
+      isNewFood: Boolean(rec.isNewFood),
       isVagueItem: Boolean(rec.isVagueItem),
       inProgress: Boolean(rec.inProgress),
       note: rec.note || '',
@@ -91,6 +94,10 @@
 
     if (!next.id) next.id = generateId();
     next.categoryLabel = (Parser.CATEGORY_META[next.category] && Parser.CATEGORY_META[next.category].label) || '其他';
+    if (next.category === 'symptom' && (next.temperature === null || Number.isNaN(next.temperature)) && next.amount) {
+      const parsedTemp = Parser.parseTemperature(next.amount);
+      if (parsedTemp !== null) next.temperature = parsedTemp;
+    }
     next.missingFields = Parser.computeMissingFields(next);
     next.promptMessage = Parser.buildPromptForMissing(next);
     return next;
@@ -99,6 +106,16 @@
   function sortRecords(records) {
     return records.slice().sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
+      const ta = a.time || '99:99';
+      const tb = b.time || '99:99';
+      if (ta !== tb) return ta.localeCompare(tb);
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+  }
+
+  function sortChronologicalAsc(records) {
+    return records.slice().sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
       const ta = a.time || '99:99';
       const tb = b.time || '99:99';
       if (ta !== tb) return ta.localeCompare(tb);
@@ -158,31 +175,72 @@
     let totalMilkMl = 0;
     let dietCount = 0;
     const dietNotes = [];
+    const solidNotes = [];
     let totalWaterMl = 0;
     let waterCount = 0;
     let totalSleepMinutes = 0;
     let sleepCount = 0;
     let hasSleepingNow = false;
+    let activeSleepRecord = null;
+    let nightWakeCount = 0;
+    const nightWakeNotes = [];
     let diaperCount = 0;
+    let poopCount = 0;
+    let peeCount = 0;
     const diaperNotes = [];
+    let hasAbnormalDiaper = false;
+    let outdoorCount = 0;
+    let outdoorMinutes = 0;
+    const outdoorNotes = [];
+    let symptomCount = 0;
+    let maxTemp = null;
+    const symptomNotes = [];
+    let medicineCount = 0;
+    const medicineNotes = [];
     const otherNotes = [];
 
     for (const r of dayRecords) {
       if (r.category === 'diet') {
         dietCount += 1;
-        totalMilkMl += extractMlNumber(r.amount);
-        const label = [r.item, r.amount].filter(Boolean).join(' ');
+        const ml = extractMlNumber(r.amount);
+        totalMilkMl += ml;
+        const label = [r.item, r.amount, r.isNewFood ? '[新食物]' : ''].filter(Boolean).join(' ');
         if (label) dietNotes.push(label);
+        if (ml === 0 && label) solidNotes.push(label);
       } else if (r.category === 'water') {
         waterCount += 1;
         totalWaterMl += extractMlNumber(r.amount);
       } else if (r.category === 'sleep') {
         sleepCount += 1;
         totalSleepMinutes += Number(r.durationMinutes) || 0;
-        if (r.inProgress) hasSleepingNow = true;
+        if (r.inProgress) {
+          hasSleepingNow = true;
+          activeSleepRecord = r;
+        }
+      } else if (r.category === 'nightWake') {
+        nightWakeCount += 1;
+        nightWakeNotes.push([r.time || '夜里', r.item, r.amount].filter(Boolean).join(' '));
       } else if (r.category === 'diaper') {
         diaperCount += 1;
+        const txt = r.item || '';
+        if (txt.includes('大便')) poopCount += 1;
+        if (txt.includes('小便')) peeCount += 1;
+        if (/(偏稀|稀水|水样|蛋花|偏干|干硬|发绿|粘液)/.test(txt)) hasAbnormalDiaper = true;
         diaperNotes.push([r.item, r.amount].filter(Boolean).join(' '));
+      } else if (r.category === 'outdoor') {
+        outdoorCount += 1;
+        outdoorMinutes += Number(r.durationMinutes) || 0;
+        outdoorNotes.push([r.item, r.amount].filter(Boolean).join(' '));
+      } else if (r.category === 'symptom') {
+        symptomCount += 1;
+        const t = r.temperature !== null && r.temperature !== undefined ? Number(r.temperature) : Parser.parseTemperature(r.amount);
+        if (t !== null && !Number.isNaN(t)) {
+          maxTemp = maxTemp === null ? t : Math.max(maxTemp, t);
+        }
+        symptomNotes.push([r.time, r.item, r.amount].filter(Boolean).join(' '));
+      } else if (r.category === 'medicine') {
+        medicineCount += 1;
+        medicineNotes.push([r.time, r.item, r.amount].filter(Boolean).join(' '));
       } else {
         otherNotes.push([r.item, r.amount].filter(Boolean).join(' '));
       }
@@ -208,6 +266,7 @@
         ? `${dietCount}次${totalMilkMl > 0 ? `（奶${totalMilkMl}ml）` : ''}`
         : '未记录',
       dietNotes,
+      solidNotes,
       waterCount,
       totalWaterMl,
       waterSummaryText: waterCount
@@ -215,14 +274,36 @@
         : '未记录',
       sleepCount,
       totalSleepMinutes,
+      hasSleepingNow,
+      activeSleepRecord,
       totalSleepText: totalSleepMinutes > 0
         ? Parser.formatDurationText(totalSleepMinutes)
         : (hasSleepingNow ? '正在睡' : (sleepCount ? '待补时长' : '未记录')),
       sleepSummaryText: sleepCount
         ? `${sleepCount}次${totalSleepMinutes > 0 ? `（${Parser.formatDurationText(totalSleepMinutes)}）` : (hasSleepingNow ? '（正在睡）' : '')}`
         : '未记录',
+      nightWakeCount,
+      nightWakeNotes,
+      nightWakeSummaryText: nightWakeCount ? `${nightWakeCount}次` : '0次',
       diaperCount,
+      poopCount,
+      peeCount,
+      hasAbnormalDiaper,
       diaperSummaryText: diaperCount ? `${diaperCount}次（${diaperNotes.join('、')}）` : '未记录',
+      outdoorCount,
+      outdoorMinutes,
+      outdoorSummaryText: outdoorCount
+        ? (outdoorMinutes > 0 ? Parser.formatDurationText(outdoorMinutes) : `${outdoorCount}次`)
+        : '未记录',
+      symptomCount,
+      maxTemp,
+      symptomNotes,
+      symptomSummaryText: symptomCount
+        ? `${maxTemp !== null ? `最高${maxTemp}℃` : `${symptomCount}项`}`
+        : '无异常',
+      medicineCount,
+      medicineNotes,
+      medicineSummaryText: medicineCount ? `${medicineCount}次` : '无',
       otherSummaryText: otherNotes.length ? otherNotes.join('、') : '—',
       missingCategories,
       incompleteRecords,
@@ -234,6 +315,172 @@
     const dateSet = new Set(records.map((r) => r.date).filter(Boolean));
     const dates = Array.from(dateSet).sort((a, b) => b.localeCompare(a));
     return dates.map((d) => summarizeDay(records, d, requiredCategories));
+  }
+
+  function buildComparisonReport(records, targetDateYMD, requiredCategories) {
+    const allSummaries = summarizeAllDays(records, requiredCategories);
+    const current = summarizeDay(records, targetDateYMD, requiredCategories);
+    const prevDateYMD = Parser.addDaysYMD(targetDateYMD, -1);
+    const previous = allSummaries.find((s) => s.date === prevDateYMD) || null;
+
+    // 基线：目标日期之前的最多 7 天已记录日期的均值
+    const baselineDays = allSummaries
+      .filter((s) => s.date < targetDateYMD)
+      .slice(0, 7);
+
+    let baseline = null;
+    if (baselineDays.length > 0) {
+      const avg = (getter) => Math.round(baselineDays.reduce((acc, s) => acc + getter(s), 0) / baselineDays.length);
+      baseline = {
+        daysCount: baselineDays.length,
+        avgMilkMl: avg((s) => s.totalMilkMl),
+        avgWaterMl: avg((s) => s.totalWaterMl),
+        avgSleepMinutes: avg((s) => s.totalSleepMinutes),
+        avgNightWake: Number((baselineDays.reduce((acc, s) => acc + s.nightWakeCount, 0) / baselineDays.length).toFixed(1)),
+        avgPoopCount: Number((baselineDays.reduce((acc, s) => acc + s.poopCount, 0) / baselineDays.length).toFixed(1)),
+        avgOutdoorMinutes: avg((s) => s.outdoorMinutes)
+      };
+    }
+
+    const alerts = [];
+    if (current.maxTemp !== null && current.maxTemp >= 37.3) {
+      alerts.push({
+        level: current.maxTemp >= 38.5 ? 'high' : 'warn',
+        text: `今日最高体温 ${current.maxTemp}℃${current.maxTemp >= 38.5 ? '（高热注意物理/遵医嘱降温）' : '（低热注意多喝温水观察）'}`
+      });
+    }
+    if (current.hasAbnormalDiaper) {
+      alerts.push({ level: 'warn', text: `今日拉撒出现异常性状（${current.diaperSummaryText}）` });
+    }
+    if (baseline) {
+      if (baseline.avgMilkMl > 0 && current.totalMilkMl > 0 && current.totalMilkMl < baseline.avgMilkMl * 0.75) {
+        alerts.push({ level: 'warn', text: `今日奶量 ${current.totalMilkMl}ml，明显低于平时均值 ${baseline.avgMilkMl}ml` });
+      }
+      if (current.nightWakeCount >= 2 && current.nightWakeCount > baseline.avgNightWake + 0.8) {
+        alerts.push({ level: 'warn', text: `夜醒 ${current.nightWakeCount} 次，高于平时均值 ${baseline.avgNightWake} 次` });
+      }
+      if (current.poopCount >= 3 && current.poopCount > baseline.avgPoopCount + 1) {
+        alerts.push({ level: 'warn', text: `今日大便 ${current.poopCount} 次，多于平时均值 ${baseline.avgPoopCount} 次` });
+      }
+    }
+
+    return {
+      current,
+      previous,
+      baseline,
+      alerts
+    };
+  }
+
+  function toRecordDateTimeMs(rec) {
+    if (!rec.date) return 0;
+    const hm = rec.time || '00:00';
+    return new Date(`${rec.date}T${hm}:00`).getTime();
+  }
+
+  function buildSymptomTrace(records, targetDateYMD) {
+    const startYMD = Parser.addDaysYMD(targetDateYMD, -2);
+    const windowRecords = sortChronologicalAsc(
+      records.filter((r) => r.date >= startYMD && r.date <= targetDateYMD)
+    );
+
+    const symptoms = windowRecords.filter((r) => r.category === 'symptom');
+    const medicines = windowRecords.filter((r) => r.category === 'medicine');
+    const foods = windowRecords.filter((r) => r.category === 'diet');
+    const newFoods = foods.filter((r) => r.isNewFood);
+    const outdoors = windowRecords.filter((r) => r.category === 'outdoor');
+    const abnormalDiapers = windowRecords.filter(
+      (r) => r.category === 'diaper' && /(偏稀|稀水|水样|蛋花|偏干|干硬|发绿|粘液)/.test(r.item || '')
+    );
+    const nightWakes = windowRecords.filter((r) => r.category === 'nightWake');
+
+    // 计算同种药物两次使用的时间间隔
+    const medicineIntervals = [];
+    const lastMedMap = {};
+    for (const m of medicines) {
+      const medKey = (m.item || '').split(/[、/]/)[0] || m.item;
+      if (medKey && lastMedMap[medKey]) {
+        const prevMs = toRecordDateTimeMs(lastMedMap[medKey]);
+        const currMs = toRecordDateTimeMs(m);
+        if (prevMs > 0 && currMs > prevMs) {
+          const diffMins = Math.round((currMs - prevMs) / 60000);
+          medicineIntervals.push({
+            medicine: medKey,
+            prevTime: `${lastMedMap[medKey].date.slice(5)} ${lastMedMap[medKey].time || ''}`,
+            currTime: `${m.date.slice(5)} ${m.time || ''}`,
+            intervalText: Parser.formatDurationText(diffMins)
+          });
+        }
+      }
+      if (medKey) lastMedMap[medKey] = m;
+    }
+
+    // 关键时间线（症状、用药、异常大便、夜醒、新食物、户外）
+    const timelineEvents = windowRecords.filter((r) =>
+      ['symptom', 'medicine', 'nightWake', 'outdoor'].includes(r.category) ||
+      r.isNewFood ||
+      (r.category === 'diaper' && /(偏稀|稀水|水样|蛋花|偏干|干硬|发绿|粘液)/.test(r.item || ''))
+    );
+
+    return {
+      startYMD,
+      endYMD: targetDateYMD,
+      windowRecords,
+      symptoms,
+      medicines,
+      medicineIntervals,
+      foods,
+      newFoods,
+      outdoors,
+      abnormalDiapers,
+      nightWakes,
+      timelineEvents
+    };
+  }
+
+  function buildDoctorSummaryText(records, targetDateYMD, requiredCategories, babyName) {
+    const name = babyName || '宝宝';
+    const report = buildComparisonReport(records, targetDateYMD, requiredCategories);
+    const trace = buildSymptomTrace(records, targetDateYMD);
+    const c = report.current;
+
+    const lines = [
+      `【${name}症状与日常护理记录 · ${c.date}（含前48小时溯源）】`,
+      `一、今日核心概况`,
+      `• 饮食：${c.dietSummaryText}${c.solidNotes.length ? `（辅食/饭：${c.solidNotes.join('、')}）` : ''}`,
+      `• 喝水：${c.waterSummaryText}`,
+      `• 睡眠与夜醒：总睡 ${c.totalSleepText}，夜醒 ${c.nightWakeSummaryText}`,
+      `• 拉撒：${c.diaperSummaryText}`,
+      `• 户外：${c.outdoorSummaryText}`,
+      `• 症状/体温：${c.symptomCount ? c.symptomNotes.join('；') : '暂无记录'}`,
+      `• 用药/护理：${c.medicineCount ? c.medicineNotes.join('；') : '暂无记录'}`
+    ];
+
+    if (report.baseline) {
+      lines.push(
+        ``,
+        `二、与平时（前${report.baseline.daysCount}天均值）对比`,
+        `• 奶量：今日 ${c.totalMilkMl}ml vs 平时 ${report.baseline.avgMilkMl}ml`,
+        `• 喝水：今日 ${c.totalWaterMl}ml vs 平时 ${report.baseline.avgWaterMl}ml`,
+        `• 夜醒：今日 ${c.nightWakeCount}次 vs 平时 ${report.baseline.avgNightWake}次`,
+        `• 大便：今日 ${c.poopCount}次 vs 平时 ${report.baseline.avgPoopCount}次`
+      );
+    }
+
+    lines.push(``, `三、近3天（${trace.startYMD} 至 ${trace.endYMD}）关键溯源时间线`);
+    if (trace.timelineEvents.length === 0) {
+      lines.push('暂无异常症状、用药、夜醒或户外事件');
+    } else {
+      trace.timelineEvents.forEach((r) => {
+        lines.push(`${r.date.slice(5)} ${formatRecordTimeDisplay(r)} | ${r.categoryLabel} | ${r.item || ''} ${r.amount || ''}`.trim());
+      });
+    }
+
+    if (trace.newFoods.length > 0) {
+      lines.push(``, `四、近3天新增尝试食物：${trace.newFoods.map((f) => `${f.date.slice(5)} ${f.item}`).join('、')}`);
+    }
+
+    return lines.join('\n');
   }
 
   function escapeCsvCell(val) {
@@ -263,7 +510,7 @@
 
   function buildDailyCSV(records, dateYMD) {
     const dayRecords = sortRecords(records.filter((r) => r.date === dateYMD));
-    const header = ['日期', '时间', '类别', '具体内容', '用量/时长', '完整状态', '备注/原话'];
+    const header = ['日期', '时间', '类别', '具体内容', '用量/时长/度数', '完整状态', '备注/原话'];
     const rows = dayRecords.map((r) => [
       r.date,
       formatRecordTimeDisplay(r),
@@ -279,15 +526,16 @@
 
   function buildAllDaysSummaryCSV(records, requiredCategories) {
     const summaries = summarizeAllDays(records, requiredCategories);
-    const header = ['日期', '饮食汇总', '饮食明细', '喝水汇总', '睡觉汇总', '大小便', '其他', '记录完整度'];
+    const header = ['日期', '饮食汇总', '喝水汇总', '睡觉与夜醒', '拉撒情况', '户外活动', '症状/体温', '吃药/护理', '记录完整度'];
     const rows = summaries.map((s) => [
       s.date,
       s.dietSummaryText,
-      s.dietNotes.join('；') || '—',
       s.waterSummaryText,
-      s.sleepSummaryText,
+      `${s.sleepSummaryText} / 夜醒${s.nightWakeSummaryText}`,
       s.diaperSummaryText,
-      s.otherSummaryText,
+      s.outdoorSummaryText,
+      s.symptomSummaryText,
+      s.medicineCount ? s.medicineNotes.join('；') : '无',
       s.isComplete
         ? '完整'
         : [
@@ -306,10 +554,15 @@
       `【${name}每日记录 · ${dateYMD}】`,
       `饮食：${summary.dietSummaryText}`,
       `喝水：${summary.waterSummaryText}`,
-      `睡觉：${summary.sleepSummaryText}`
+      `睡觉：${summary.sleepSummaryText}（夜醒 ${summary.nightWakeSummaryText}）`,
+      `拉撒：${summary.diaperSummaryText}`,
+      `户外：${summary.outdoorSummaryText}`
     ];
-    if (summary.diaperCount > 0) {
-      lines.push(`大小便：${summary.diaperSummaryText}`);
+    if (summary.symptomCount > 0) {
+      lines.push(`症状体温：${summary.symptomNotes.join('；')}`);
+    }
+    if (summary.medicineCount > 0) {
+      lines.push(`用药护理：${summary.medicineNotes.join('；')}`);
     }
     if (summary.missingCategories.length > 0) {
       lines.push(`待补充大项：${summary.missingCategories.map((c) => c.label).join('、')}`);
@@ -353,12 +606,24 @@
 
   function getSampleRecords(dateYMD) {
     const d = dateYMD || Parser.formatDateYMD(new Date());
+    const yest = Parser.addDaysYMD(d, -1);
     return [
-      { date: d, category: 'diet', time: '07:30', item: '配方奶', amount: '150ml', rawText: '早上七点半喝了150毫升配方奶' },
-      { date: d, category: 'water', time: '09:00', item: '温开水', amount: '30ml', rawText: '九点喝了30毫升温开水' },
-      { date: d, category: 'sleep', time: '09:40', endTime: '11:10', durationMinutes: 90, item: '小睡', amount: '1小时30分钟', rawText: '9点40睡到11点10分' },
-      { date: d, category: 'diet', time: '12:00', item: '米粉、南瓜泥', amount: '半碗', rawText: '中午十二点吃了半碗米粉和南瓜泥' },
-      { date: d, category: 'diaper', time: '13:15', item: '大便(金黄/正常)', amount: '1次', rawText: '下午1点15分大便一次金黄正常' }
+      // 昨天正常基线 + 户外 + 第一次吃新食物
+      { date: yest, category: 'diet', time: '08:00', item: '配方奶', amount: '160ml', rawText: '昨天早上8点喝了160毫升配方奶' },
+      { date: yest, category: 'diet', time: '12:00', item: '米粉、蛋黄', amount: '半碗', isNewFood: true, rawText: '昨天中午12点第一次吃蛋黄和半碗米粉' },
+      { date: yest, category: 'water', time: '14:00', item: '温开水', amount: '40ml', rawText: '昨天下午两点喝水40毫升' },
+      { date: yest, category: 'sleep', time: '13:30', endTime: '15:30', durationMinutes: 120, item: '午睡', amount: '2小时', rawText: '昨天下午1点半睡到3点半' },
+      { date: yest, category: 'outdoor', time: '16:30', durationMinutes: 45, item: '公园户外', amount: '45分钟', rawText: '昨天下午四点半去公园玩了45分钟' },
+      { date: yest, category: 'diaper', time: '18:00', item: '大便(金黄/正常)', amount: '1次', rawText: '昨天傍晚6点大便一次金黄正常' },
+      // 今天凌晨夜醒 + 发烧 + 用药 + 退烧对比
+      { date: d, category: 'nightWake', time: '02:30', item: '夜醒(哭闹)', amount: '20分钟', durationMinutes: 20, rawText: '今天凌晨两点半夜醒哭闹20分钟' },
+      { date: d, category: 'diet', time: '07:30', item: '配方奶', amount: '120ml', rawText: '早上七点半喝了120毫升配方奶' },
+      { date: d, category: 'symptom', time: '09:00', item: '发烧、流鼻涕', amount: '38.6℃', temperature: 38.6, rawText: '早上九点发烧38.6度流鼻涕' },
+      { date: d, category: 'medicine', time: '09:15', item: '美林', amount: '5ml', rawText: '九点十五喂了5毫升美林' },
+      { date: d, category: 'water', time: '10:00', item: '温开水', amount: '50ml', rawText: '十点喝水50毫升' },
+      { date: d, category: 'sleep', time: '10:30', endTime: '12:00', durationMinutes: 90, item: '小睡', amount: '1小时30分钟', rawText: '十点半睡到十二点' },
+      { date: d, category: 'symptom', time: '12:15', item: '测体温', amount: '37.3℃', temperature: 37.3, rawText: '十二点十五量体温37.3度' },
+      { date: d, category: 'diaper', time: '13:00', item: '大便(偏稀)', amount: '1次', rawText: '下午一点大便一次偏稀' }
     ].map((r) => normalizeRecord(r));
   }
 
@@ -373,6 +638,9 @@
     updateSettings,
     summarizeDay,
     summarizeAllDays,
+    buildComparisonReport,
+    buildSymptomTrace,
+    buildDoctorSummaryText,
     formatRecordTimeDisplay,
     formatRecordStatusDisplay,
     buildDailyCSV,
