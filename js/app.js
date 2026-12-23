@@ -1028,7 +1028,7 @@
 
   function openSyncModal() {
     const cs = (appState.settings && appState.settings.cloudSync) || {};
-    els.cloudProvider.value = cs.provider === 'supabase' ? 'supabase' : 'memfire';
+    els.cloudProvider.value = cs.provider === 'memfire' ? 'memfire' : 'supabase';
     els.cloudFamilyCode.value = cs.familyCode || '';
     els.cloudUrl.value = cs.url || '';
     els.cloudAnonKey.value = cs.anonKey || '';

@@ -456,16 +456,16 @@
         <!-- 方式二：免费第三方云端实时同步 -->
         <div class="sync-card">
           <div class="sync-card-title">方式二：免费第三方云端实时同步</div>
-          <p class="sync-card-desc">接入免费的 <strong>MemFire Cloud（国内直连快）</strong> 或 <strong>Supabase</strong>，爸爸妈妈记完自动互相更新。</p>
+          <p class="sync-card-desc">接入 <strong>Supabase（官方免费版，$0/月）</strong>，建议选新加坡/东京节点；国内付费平替也可兼容 MemFire Cloud。</p>
 
           <details class="setup-guide">
             <summary>点这里看 1 分钟免费开通步骤</summary>
             <ol class="guide-steps">
-              <li>打开免费平台 <strong>cloud.memfiredb.com</strong>（国内快）或 supabase.com，注册后新建一个免费项目。</li>
-              <li>在后台的 SQL 编辑器里，点下方按钮复制建表语句并执行一次：<br />
+              <li>打开 <strong>supabase.com</strong> 注册登录，点 <strong>New project</strong> 新建免费项目（地区选 <strong>Singapore</strong> 或 <strong>Tokyo</strong> 速度较快）。</li>
+              <li>在后台左侧打开 <strong>SQL Editor</strong>，点下方按钮复制建表语句并点 Run 执行一次：<br />
                 <button id="btnCopySchemaSql" class="mini-btn primary" type="button" style="margin-top:4px;">📋 一键复制建表语句</button>
               </li>
-              <li>在项目「设置 / API」里复制 <strong>项目 URL</strong> 和 <strong>公开 anon key</strong> 填到下面，再点“保存并同步”，最后点“生成家人链接”发给另一半点开就行。</li>
+              <li>在后台 <strong>Project Settings → API</strong> 里复制 <strong>Project URL</strong> 和 <strong>anon public key</strong> 填到下面，点“保存并同步”，再点“家人共享链接”发给另一半点开就行。</li>
             </ol>
           </details>
 
@@ -473,8 +473,8 @@
             <label>
               <span>服务商</span>
               <select id="cloudProvider">
-                <option value="memfire">MemFire Cloud（国内免费）</option>
-                <option value="supabase">Supabase（海外免费）</option>
+                <option value="supabase">Supabase（官方 $0 免费版）</option>
+                <option value="memfire">MemFire Cloud（国内付费版）</option>
               </select>
             </label>
             <label>
@@ -488,7 +488,7 @@
 
           <label class="form-row">
             <span>云端项目地址（URL）</span>
-            <input type="text" id="cloudUrl" placeholder="https://xxxx.memfiredb.com 或 https://xxxx.supabase.co" />
+            <input type="text" id="cloudUrl" placeholder="https://xxxx.supabase.co" />
           </label>
           <label class="form-row">
             <span>公开访问密钥（anon key）</span>
