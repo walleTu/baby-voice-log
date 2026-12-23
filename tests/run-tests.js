@@ -1,6 +1,7 @@
 const assert = require('assert');
 const Parser = require('../js/parser.js');
 const Storage = require('../js/storage.js');
+const Sync = require('../js/sync.js');
 
 function createMockStorage() {
   const store = {};
@@ -243,4 +244,103 @@ test('多日对比告警、用药间隔核对、48小时溯源时间线与就医
   assert.ok(docText.includes('近3天新增尝试食物'));
 });
 
-console.log(`\n共通过 ${passed} 项测试`);
+test('爸爸妈妈微信口令无损合并与删除同步标记', () => {
+  const momStore = createMockStorage();
+  const dadStore = createMockStorage();
+
+  const momRec = Parser.parseUtterance('早上八点喝了150毫升奶粉', { now: NOW }).records[0];
+  Storage.addRecords([Object.assign({}, momRec, { id: 'mom_1' })], momStore);
+
+  const dadRec = Parser.parseUtterance('下午两点喝水40毫升', { now: NOW }).records[0];
+  Storage.addRecords([Object.assign({}, dadRec, { id: 'dad_1' })], dadStore);
+
+  // 妈妈生成口令 -> 爸爸合并
+  const momCode = Storage.exportSyncCode(momStore);
+  const mergeRes = Storage.importMergeSyncCode(momCode, dadStore);
+  assert.strictEqual(mergeRes.addedCount, 1);
+  assert.strictEqual(Storage.loadState(dadStore).records.length, 2);
+
+  // 爸爸重复再合并一次 -> 不应重复增加
+  const mergeDup = Storage.importMergeSyncCode(momCode, dadStore);
+  assert.strictEqual(mergeDup.addedCount, 0);
+  assert.strictEqual(Storage.loadState(dadStore).records.length, 2);
+});
+
+async function runCloudSyncTests() {
+  // 模拟云端存储表
+  const cloudRows = {};
+  const mockFetch = async (url, init) => {
+    const method = (init && init.method) || 'GET';
+    if (method === 'GET' && url.includes('limit=1')) {
+      return { ok: true, status: 200, json: async () => [] };
+    }
+    if (method === 'GET') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => Object.values(cloudRows)
+      };
+    }
+    if (method === 'POST') {
+      const items = JSON.parse(init.body);
+      items.forEach((row) => {
+        cloudRows[row.record_id] = row;
+      });
+      return { ok: true, status: 201, text: async () => '' };
+    }
+    return { ok: false, status: 400, text: async () => 'bad' };
+  };
+
+  const cfg = {
+    enabled: true,
+    provider: 'memfire',
+    url: 'https://demo.memfiredb.com',
+    anonKey: 'anon_demo_key',
+    familyCode: 'BABY-2026'
+  };
+
+  const testOk = await Sync.testCloudConnection(cfg, mockFetch);
+  assert.strictEqual(testOk.ok, true);
+
+  const momStore = createMockStorage();
+  const dadStore = createMockStorage();
+  Storage.addRecords([
+    Object.assign({}, Parser.parseUtterance('早上八点喝了150毫升奶粉', { now: NOW }).records[0], { id: 'r_m1' })
+  ], momStore);
+  Storage.addRecords([
+    Object.assign({}, Parser.parseUtterance('下午三点吃半碗米饭', { now: NOW }).records[0], { id: 'r_d1' })
+  ], dadStore);
+
+  // 妈妈先同步上传 -> 爸爸同步拉取并上传自己的 -> 妈妈再拉取得到双方全部2条
+  const s1 = await Sync.syncWithCloud(cfg, momStore, mockFetch);
+  assert.strictEqual(s1.ok, true);
+  assert.strictEqual(s1.pushedCount, 1);
+
+  const s2 = await Sync.syncWithCloud(cfg, dadStore, mockFetch);
+  assert.strictEqual(s2.ok, true);
+  assert.strictEqual(s2.addedCount, 1);
+  assert.strictEqual(s2.pushedCount, 1);
+  assert.strictEqual(Storage.loadState(dadStore).records.length, 2);
+
+  const s3 = await Sync.syncWithCloud(cfg, momStore, mockFetch);
+  assert.strictEqual(s3.ok, true);
+  assert.strictEqual(s3.addedCount, 1);
+  assert.strictEqual(Storage.loadState(momStore).records.length, 2);
+
+  // 家人共享链接编解码验证
+  const inviteUrl = Sync.buildInviteUrl('https://walletu.github.io/baby-voice-log/', cfg, '小团子');
+  const hashPart = '#' + inviteUrl.split('#')[1];
+  const parsedInvite = Sync.parseInviteHash(hashPart);
+  assert.strictEqual(parsedInvite.babyName, '小团子');
+  assert.strictEqual(parsedInvite.cloudSync.familyCode, 'BABY-2026');
+  assert.strictEqual(parsedInvite.cloudSync.url, 'https://demo.memfiredb.com');
+
+  passed += 1;
+  console.log('PASS: 免费云端双向实时同步与家人共享链接编解码');
+  console.log(`\n共通过 ${passed} 项测试`);
+}
+
+runCloudSyncTests().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

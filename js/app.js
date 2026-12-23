@@ -3,6 +3,7 @@
 
   const Parser = window.BabyParser;
   const Storage = window.BabyStorage;
+  const Sync = window.BabySync;
   const Speech = window.BabySpeech;
 
   let appState = Storage.loadState();
@@ -12,11 +13,16 @@
   let activeSupplementRecordId = null;
   let quickAddMode = null;
   let quickAddDraft = {};
+  let syncInFlight = false;
+  let syncDebounceTimer = null;
+  let syncStatusText = '';
   let deferredInstallPrompt = null;
   let toastTimer = null;
 
   const els = {
     appTitle: document.getElementById('appTitle'),
+    storageStatusPill: document.getElementById('storageStatusPill'),
+    btnSync: document.getElementById('btnSync'),
     btnVoiceToggle: document.getElementById('btnVoiceToggle'),
     btnInstallHelp: document.getElementById('btnInstallHelp'),
     btnSettings: document.getElementById('btnSettings'),
@@ -115,6 +121,23 @@
     installModal: document.getElementById('installModal'),
     btnCloseInstall: document.getElementById('btnCloseInstall'),
     btnTriggerNativeInstall: document.getElementById('btnTriggerNativeInstall'),
+    syncModal: document.getElementById('syncModal'),
+    btnCloseSync: document.getElementById('btnCloseSync'),
+    btnCopySyncCode: document.getElementById('btnCopySyncCode'),
+    mergeBackupInput: document.getElementById('mergeBackupInput'),
+    syncCodeInput: document.getElementById('syncCodeInput'),
+    btnMergeSyncCode: document.getElementById('btnMergeSyncCode'),
+    btnCopySchemaSql: document.getElementById('btnCopySchemaSql'),
+    cloudProvider: document.getElementById('cloudProvider'),
+    cloudFamilyCode: document.getElementById('cloudFamilyCode'),
+    btnGenFamilyCode: document.getElementById('btnGenFamilyCode'),
+    cloudUrl: document.getElementById('cloudUrl'),
+    cloudAnonKey: document.getElementById('cloudAnonKey'),
+    cloudSyncEnabled: document.getElementById('cloudSyncEnabled'),
+    cloudTestStatus: document.getElementById('cloudTestStatus'),
+    btnTestCloud: document.getElementById('btnTestCloud'),
+    btnCopyInviteLink: document.getElementById('btnCopyInviteLink'),
+    btnSaveCloudAndSync: document.getElementById('btnSaveCloudAndSync'),
     toast: document.getElementById('toast')
   };
 
@@ -233,6 +256,15 @@
     const voiceOn = appState.settings.voicePromptEnabled !== false;
     els.btnVoiceToggle.textContent = voiceOn ? '🔊' : '🔇';
     els.btnVoiceToggle.classList.toggle('muted', !voiceOn);
+
+    const cs = (appState.settings && appState.settings.cloudSync) || {};
+    const cloudActive = Boolean(cs.enabled && cs.url && cs.anonKey && cs.familyCode);
+    els.btnSync.classList.toggle('synced', cloudActive);
+    if (cloudActive) {
+      els.storageStatusPill.textContent = syncStatusText || `☁️ 云端同步中 (${cs.familyCode})`;
+    } else {
+      els.storageStatusPill.textContent = '纯本地存储 · 隐私安全';
+    }
 
     els.datePicker.value = selectedDate;
     els.dateLabelText.textContent = formatFriendlyDate(selectedDate);
@@ -780,6 +812,7 @@
     activeSupplementRecordId = null;
     els.quickAddModal.classList.add('hidden');
     renderAll();
+    scheduleCloudSync();
     showToast(`已记入：${record.item}${record.amount ? ` ${record.amount}` : ''}`);
   }
 
@@ -820,6 +853,7 @@
           els.utteranceInput.value = '';
           autoResizeTextarea();
           renderAll();
+          scheduleCloudSync();
 
           if (supplemented.missingFields.length === 0) {
             const summaryAfter = Storage.summarizeDay(Storage.loadState().records, selectedDate, appState.settings.requiredCategories);
@@ -859,6 +893,7 @@
     const res = Storage.addRecords(parsed.records);
     els.utteranceInput.value = '';
     autoResizeTextarea();
+    scheduleCloudSync();
 
     if (res.added.length > 0 && res.added[0].date) {
       selectedDate = res.added[0].date;
@@ -968,7 +1003,98 @@
     const samples = Storage.getSampleRecords(selectedDate);
     Storage.addRecords(samples);
     renderAll();
+    scheduleCloudSync();
     showToast('已填入2天示例（可点“多日对比”和“溯源与就医”查看）');
+  }
+
+  function readCloudFormConfig() {
+    return Sync.normalizeCloudConfig({
+      enabled: els.cloudSyncEnabled.checked,
+      provider: els.cloudProvider.value,
+      url: els.cloudUrl.value,
+      anonKey: els.cloudAnonKey.value,
+      familyCode: els.cloudFamilyCode.value
+    });
+  }
+
+  function setCloudStatusBanner(ok, msg) {
+    if (!msg) {
+      els.cloudTestStatus.classList.add('hidden');
+      return;
+    }
+    els.cloudTestStatus.textContent = msg;
+    els.cloudTestStatus.className = `cloud-status ${ok ? 'ok' : 'err'}`;
+  }
+
+  function openSyncModal() {
+    const cs = (appState.settings && appState.settings.cloudSync) || {};
+    els.cloudProvider.value = cs.provider === 'supabase' ? 'supabase' : 'memfire';
+    els.cloudFamilyCode.value = cs.familyCode || '';
+    els.cloudUrl.value = cs.url || '';
+    els.cloudAnonKey.value = cs.anonKey || '';
+    els.cloudSyncEnabled.checked = Boolean(cs.enabled);
+    els.cloudTestStatus.classList.add('hidden');
+    els.syncModal.classList.remove('hidden');
+  }
+
+  async function runCloudSyncNow(opts) {
+    const options = opts || {};
+    const stateNow = Storage.loadState();
+    const cs = (stateNow.settings && stateNow.settings.cloudSync) || {};
+    if (!cs.enabled || !cs.url || !cs.anonKey || !cs.familyCode) return;
+    if (syncInFlight) return;
+
+    syncInFlight = true;
+    syncStatusText = '☁️ 正在同步...';
+    renderHeaderAndDate();
+
+    const res = await Sync.syncWithCloud(cs);
+    syncInFlight = false;
+
+    if (res.ok) {
+      const hm = Parser.formatTimeHM(new Date());
+      syncStatusText = `☁️ 已同步 ${hm} (${cs.familyCode})`;
+      renderAll();
+      if (!options.silent) {
+        showToast(`同步完成：新增 ${res.addedCount} 条，更新 ${res.updatedCount} 条`);
+      }
+    } else {
+      syncStatusText = '☁️ 离线暂存中（连网后自动同步）';
+      renderHeaderAndDate();
+      if (!options.silent) {
+        showToast(res.message);
+      }
+    }
+  }
+
+  function scheduleCloudSync() {
+    const cs = (appState.settings && appState.settings.cloudSync) || {};
+    if (!cs.enabled || !cs.url || !cs.anonKey || !cs.familyCode) return;
+    if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = setTimeout(() => {
+      runCloudSyncNow({ silent: true });
+    }, 350);
+  }
+
+  function checkInviteLinkOnLoad() {
+    const parsed = Sync.parseInviteHash(window.location.hash);
+    if (!parsed) return;
+    const current = Storage.loadState();
+    const nextSettings = Object.assign({}, current.settings, {
+      cloudSync: parsed.cloudSync
+    });
+    if (!current.settings.babyName || current.settings.babyName === '宝宝') {
+      nextSettings.babyName = parsed.babyName || '宝宝';
+    }
+    Storage.updateSettings(nextSettings);
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch (_err) {
+      // noop
+    }
+    renderAll();
+    showToast(`已加入家庭同步（${parsed.cloudSync.familyCode}），正在拉取记录...`);
+    runCloudSyncNow({ silent: false });
   }
 
   function bindEvents() {
@@ -995,6 +1121,7 @@
         inProgress: false
       });
       renderAll();
+      scheduleCloudSync();
       showToast(`已记录醒来时间 ${nowHM}${mins > 0 ? `（共睡 ${Parser.formatDurationText(mins)}）` : ''}`);
     });
 
@@ -1245,6 +1372,7 @@
 
       els.editModal.classList.add('hidden');
       renderAll();
+      scheduleCloudSync();
       showToast('记录已更新');
     });
 
@@ -1254,6 +1382,7 @@
       if (activeSupplementRecordId === id) activeSupplementRecordId = null;
       els.editModal.classList.add('hidden');
       renderAll();
+      scheduleCloudSync();
       showToast('已删除该条记录');
     });
 
@@ -1331,6 +1460,105 @@
       els.btnTriggerNativeInstall.classList.add('hidden');
       els.installModal.classList.add('hidden');
     });
+
+    // 家庭同步弹窗
+    els.btnSync.addEventListener('click', openSyncModal);
+    els.btnCloseSync.addEventListener('click', () => els.syncModal.classList.add('hidden'));
+    els.syncModal.addEventListener('click', (e) => {
+      if (e.target === els.syncModal) els.syncModal.classList.add('hidden');
+    });
+
+    els.btnCopySyncCode.addEventListener('click', () => {
+      const code = Storage.exportSyncCode();
+      copyPlainText(code, '已复制同步口令，发给爸爸/妈妈粘贴合并即可');
+    });
+
+    els.btnMergeSyncCode.addEventListener('click', () => {
+      const raw = els.syncCodeInput.value.trim();
+      if (!raw) {
+        showToast('请先粘贴对方发来的同步口令');
+        return;
+      }
+      try {
+        const res = Storage.importMergeSyncCode(raw);
+        els.syncCodeInput.value = '';
+        renderAll();
+        scheduleCloudSync();
+        showToast(`合并完成：新增 ${res.addedCount} 条，更新 ${res.updatedCount} 条`);
+      } catch (err) {
+        showToast(err.message || '口令格式不对，未能合并');
+      }
+    });
+
+    els.mergeBackupInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const res = Storage.importMergeBackupJSON(String(reader.result || ''));
+          renderAll();
+          scheduleCloudSync();
+          showToast(`文件合表完成：新增 ${res.addedCount} 条，更新 ${res.updatedCount} 条`);
+        } catch (_err) {
+          showToast('备份文件格式不对，未能合并');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+      e.target.value = '';
+    });
+
+    els.btnCopySchemaSql.addEventListener('click', () => {
+      copyPlainText(Sync.SCHEMA_SQL, '已复制建表语句，去云端后台 SQL 编辑器粘贴运行一次即可');
+    });
+
+    els.btnGenFamilyCode.addEventListener('click', () => {
+      const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+      els.cloudFamilyCode.value = `BABY-${rand}`;
+    });
+
+    els.btnTestCloud.addEventListener('click', async () => {
+      const cfg = readCloudFormConfig();
+      setCloudStatusBanner(true, '正在测试连接...');
+      const res = await Sync.testCloudConnection(cfg);
+      setCloudStatusBanner(res.ok, res.message);
+    });
+
+    els.btnSaveCloudAndSync.addEventListener('click', async () => {
+      const cfg = readCloudFormConfig();
+      if (!cfg.familyCode) {
+        const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+        cfg.familyCode = `BABY-${rand}`;
+        els.cloudFamilyCode.value = cfg.familyCode;
+      }
+      cfg.enabled = els.cloudSyncEnabled.checked || Boolean(cfg.url && cfg.anonKey);
+      els.cloudSyncEnabled.checked = cfg.enabled;
+
+      Storage.updateSettings({ cloudSync: cfg });
+      renderAll();
+
+      if (cfg.enabled) {
+        setCloudStatusBanner(true, '正在同步数据...');
+        const res = await Sync.syncWithCloud(cfg);
+        setCloudStatusBanner(res.ok, res.ok ? `同步成功！新增 ${res.addedCount} 条，上传 ${res.pushedCount} 条` : res.message);
+        if (res.ok) {
+          syncStatusText = `☁️ 已同步 (${cfg.familyCode})`;
+          renderAll();
+        }
+      } else {
+        setCloudStatusBanner(true, '已保存，暂未开启自动同步');
+      }
+    });
+
+    els.btnCopyInviteLink.addEventListener('click', () => {
+      const cfg = readCloudFormConfig();
+      try {
+        const url = Sync.buildInviteUrl(window.location.href, cfg, appState.settings.babyName);
+        copyPlainText(url, '已复制家人共享链接，发微信给另一半点开就能同步');
+      } catch (err) {
+        setCloudStatusBanner(false, err.message);
+      }
+    });
   }
 
   function initPWA() {
@@ -1341,16 +1569,30 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v7')) {
-          sessionStorage.setItem('sw_reloaded_v7', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v8')) {
+          sessionStorage.setItem('sw_reloaded_v8', '1');
           window.location.reload();
         }
       });
       navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
     }
+
+    // 定期自动拉取另一半更新（仅在开启云同步且页面可见时）
+    setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        runCloudSyncNow({ silent: true });
+      }
+    }, 15000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        runCloudSyncNow({ silent: true });
+      }
+    });
   }
 
   bindEvents();
   initPWA();
   renderAll();
+  checkInviteLinkOnLoad();
+  runCloudSyncNow({ silent: true });
 })();

@@ -1,14 +1,15 @@
-const CACHE_NAME = 'baby-daily-voice-log-v7';
+const CACHE_NAME = 'baby-daily-voice-log-v8';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=7',
+  './styles.css?v=8',
   './manifest.webmanifest',
   './icons/icon.svg',
-  './js/parser.js?v=7',
-  './js/storage.js?v=7',
-  './js/speech.js?v=7',
-  './js/app.js?v=7'
+  './js/parser.js?v=8',
+  './js/storage.js?v=8',
+  './js/sync.js?v=8',
+  './js/speech.js?v=8',
+  './js/app.js?v=8'
 ];
 
 self.addEventListener('install', (event) => {

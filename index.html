@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -21,10 +21,11 @@
         <img src="./icons/icon.svg" alt="应用图标" class="brand-icon" />
         <div>
           <h1 id="appTitle">宝宝语音日记表</h1>
-          <span class="local-pill">纯本地存储 · 隐私安全</span>
+          <span id="storageStatusPill" class="local-pill">纯本地存储 · 隐私安全</span>
         </div>
       </div>
       <div class="top-actions">
+        <button id="btnSync" class="sync-pill-btn" type="button" title="爸爸妈妈家庭同步">👨‍👩‍👧 同步</button>
         <button id="btnVoiceToggle" class="icon-btn" type="button" title="开关语音提示" aria-label="开关语音提示">🔊</button>
         <button id="btnInstallHelp" class="icon-btn" type="button" title="安装到手机桌面" aria-label="安装到手机桌面">📱</button>
         <button id="btnSettings" class="icon-btn" type="button" title="设置与备份" aria-label="设置与备份">⚙️</button>
@@ -427,12 +428,96 @@
     </div>
   </div>
 
+  <!-- 弹窗：爸爸妈妈家庭同步 -->
+  <div id="syncModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="syncModalTitle">👨‍👩‍👧 爸爸妈妈记录同步</h2>
+        <button id="btnCloseSync" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-form">
+        <!-- 方式一：免注册微信口令合表 -->
+        <div class="sync-card">
+          <div class="sync-card-title">方式一：免注册 · 微信口令无损合表（立即可用）</div>
+          <p class="sync-card-desc">把各自手机里的记录拼成一张表，自动去重、一条不丢。</p>
+          <div class="sync-btn-row">
+            <button id="btnCopySyncCode" class="secondary-btn" type="button">📤 复制我的同步口令</button>
+            <label class="secondary-btn file-btn">
+              📂 选文件无损合并
+              <input type="file" id="mergeBackupInput" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <div class="sync-paste-row">
+            <input type="text" id="syncCodeInput" placeholder="粘贴对方发来的 BABY_SYNC_V1:... 口令" />
+            <button id="btnMergeSyncCode" class="primary-btn compact-btn" type="button">合并</button>
+          </div>
+        </div>
+
+        <!-- 方式二：免费第三方云端实时同步 -->
+        <div class="sync-card">
+          <div class="sync-card-title">方式二：免费第三方云端实时同步</div>
+          <p class="sync-card-desc">接入免费的 <strong>MemFire Cloud（国内直连快）</strong> 或 <strong>Supabase</strong>，爸爸妈妈记完自动互相更新。</p>
+
+          <details class="setup-guide">
+            <summary>点这里看 1 分钟免费开通步骤</summary>
+            <ol class="guide-steps">
+              <li>打开免费平台 <strong>cloud.memfiredb.com</strong>（国内快）或 supabase.com，注册后新建一个免费项目。</li>
+              <li>在后台的 SQL 编辑器里，点下方按钮复制建表语句并执行一次：<br />
+                <button id="btnCopySchemaSql" class="mini-btn primary" type="button" style="margin-top:4px;">📋 一键复制建表语句</button>
+              </li>
+              <li>在项目「设置 / API」里复制 <strong>项目 URL</strong> 和 <strong>公开 anon key</strong> 填到下面，再点“保存并同步”，最后点“生成家人链接”发给另一半点开就行。</li>
+            </ol>
+          </details>
+
+          <div class="form-row two-col">
+            <label>
+              <span>服务商</span>
+              <select id="cloudProvider">
+                <option value="memfire">MemFire Cloud（国内免费）</option>
+                <option value="supabase">Supabase（海外免费）</option>
+              </select>
+            </label>
+            <label>
+              <span>家庭同步码（双方一致）</span>
+              <div class="inline-field">
+                <input type="text" id="cloudFamilyCode" placeholder="如 BABY-2026" />
+                <button id="btnGenFamilyCode" class="mini-btn" type="button" title="随机生成">随机</button>
+              </div>
+            </label>
+          </div>
+
+          <label class="form-row">
+            <span>云端项目地址（URL）</span>
+            <input type="text" id="cloudUrl" placeholder="https://xxxx.memfiredb.com 或 https://xxxx.supabase.co" />
+          </label>
+          <label class="form-row">
+            <span>公开访问密钥（anon key）</span>
+            <input type="text" id="cloudAnonKey" placeholder="粘贴后台里的 anon public key" />
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="cloudSyncEnabled" />
+            <span>开启自动实时同步（每次记一笔自动上传，每15秒自动拉取更新）</span>
+          </label>
+
+          <div id="cloudTestStatus" class="cloud-status hidden"></div>
+
+          <div class="sync-btn-row three-col">
+            <button id="btnTestCloud" class="secondary-btn" type="button">测试连接</button>
+            <button id="btnCopyInviteLink" class="secondary-btn" type="button">家人共享链接</button>
+            <button id="btnSaveCloudAndSync" class="primary-btn" type="button">保存并同步</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 轻提示 Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/parser.js?v=7"></script>
-  <script src="./js/storage.js?v=7"></script>
-  <script src="./js/speech.js?v=7"></script>
-  <script src="./js/app.js?v=7"></script>
+  <script src="./js/parser.js?v=8"></script>
+  <script src="./js/storage.js?v=8"></script>
+  <script src="./js/sync.js?v=8"></script>
+  <script src="./js/speech.js?v=8"></script>
+  <script src="./js/app.js?v=8"></script>
 </body>
 </html>

@@ -12,7 +12,14 @@
   const DEFAULT_SETTINGS = {
     babyName: '宝宝',
     requiredCategories: ['diet', 'water', 'sleep'],
-    voicePromptEnabled: true
+    voicePromptEnabled: true,
+    cloudSync: {
+      enabled: false,
+      provider: 'memfire',
+      url: '',
+      anonKey: '',
+      familyCode: ''
+    }
   };
 
   function createMemoryStorage() {
@@ -49,13 +56,19 @@
       return {
         version: 1,
         records: Array.isArray(parsed.records) ? parsed.records : [],
-        settings: Object.assign({}, DEFAULT_SETTINGS, parsed.settings || {})
+        deletedRecords: parsed.deletedRecords && typeof parsed.deletedRecords === 'object' ? parsed.deletedRecords : {},
+        settings: Object.assign({}, DEFAULT_SETTINGS, parsed.settings || {}, {
+          cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync, (parsed.settings && parsed.settings.cloudSync) || {})
+        })
       };
     } catch (_err) {
       return {
         version: 1,
         records: [],
-        settings: Object.assign({}, DEFAULT_SETTINGS)
+        deletedRecords: {},
+        settings: Object.assign({}, DEFAULT_SETTINGS, {
+          cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync)
+        })
       };
     }
   }
@@ -65,7 +78,10 @@
     const payload = {
       version: 1,
       records: Array.isArray(state.records) ? state.records : [],
-      settings: Object.assign({}, DEFAULT_SETTINGS, state.settings || {})
+      deletedRecords: state.deletedRecords && typeof state.deletedRecords === 'object' ? state.deletedRecords : {},
+      settings: Object.assign({}, DEFAULT_SETTINGS, state.settings || {}, {
+        cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync, (state.settings && state.settings.cloudSync) || {})
+      })
     };
     store.setItem(STORAGE_KEY, JSON.stringify(payload));
     return payload;
@@ -89,7 +105,8 @@
       inProgress: Boolean(rec.inProgress),
       note: rec.note || '',
       rawText: rec.rawText || '',
-      createdAt: rec.createdAt || new Date().toISOString()
+      createdAt: rec.createdAt || new Date().toISOString(),
+      updatedAt: rec.updatedAt || rec.createdAt || new Date().toISOString()
     }, rec);
 
     if (!next.id) next.id = generateId();
@@ -134,10 +151,11 @@
   function updateRecord(recordId, patch, customStorage) {
     const state = loadState(customStorage);
     let updated = null;
+    const nowIso = new Date().toISOString();
     state.records = sortRecords(
       state.records.map((r) => {
         if (r.id !== recordId) return r;
-        updated = normalizeRecord(Object.assign({}, r, patch));
+        updated = normalizeRecord(Object.assign({}, r, patch, { updatedAt: patch.updatedAt || nowIso }));
         return updated;
       })
     );
@@ -148,6 +166,10 @@
   function deleteRecord(recordId, customStorage) {
     const state = loadState(customStorage);
     state.records = state.records.filter((r) => r.id !== recordId);
+    if (!state.deletedRecords || typeof state.deletedRecords !== 'object') {
+      state.deletedRecords = {};
+    }
+    state.deletedRecords[recordId] = new Date().toISOString();
     saveState(state, customStorage);
     return state;
   }
@@ -598,10 +620,125 @@
     const nextState = {
       version: 1,
       records: normalized,
+      deletedRecords: parsed.deletedRecords && typeof parsed.deletedRecords === 'object' ? parsed.deletedRecords : {},
       settings: Object.assign({}, DEFAULT_SETTINGS, parsed.settings || {})
     };
     saveState(nextState, customStorage);
     return nextState;
+  }
+
+  function recordContentFingerprint(r) {
+    return [r.date, r.time, r.endTime, r.category, r.item, r.amount].join('|');
+  }
+
+  function mergeRecords(incomingRecords, incomingDeletedMap, customStorage) {
+    const state = loadState(customStorage);
+    const localMap = {};
+    const contentSet = new Set();
+    state.records.forEach((r) => {
+      const norm = normalizeRecord(r);
+      localMap[norm.id] = norm;
+      contentSet.add(recordContentFingerprint(norm));
+    });
+
+    const deletedMap = Object.assign({}, state.deletedRecords || {});
+    if (incomingDeletedMap && typeof incomingDeletedMap === 'object') {
+      Object.keys(incomingDeletedMap).forEach((id) => {
+        const incDelAt = incomingDeletedMap[id];
+        if (!deletedMap[id] || String(incDelAt) > String(deletedMap[id])) {
+          deletedMap[id] = incDelAt;
+        }
+      });
+    }
+
+    let addedCount = 0;
+    let updatedCount = 0;
+    let deletedCount = 0;
+
+    (incomingRecords || []).forEach((rawRec) => {
+      const inc = normalizeRecord(rawRec);
+      const delAt = deletedMap[inc.id];
+      if (delAt && String(delAt) >= String(inc.updatedAt || inc.createdAt || '')) {
+        return;
+      }
+
+      const existing = localMap[inc.id];
+      if (existing) {
+        const incTime = String(inc.updatedAt || inc.createdAt || '');
+        const locTime = String(existing.updatedAt || existing.createdAt || '');
+        if (incTime > locTime) {
+          localMap[inc.id] = inc;
+          updatedCount += 1;
+        }
+      } else {
+        const fp = recordContentFingerprint(inc);
+        if (!contentSet.has(fp)) {
+          localMap[inc.id] = inc;
+          contentSet.add(fp);
+          addedCount += 1;
+        }
+      }
+    });
+
+    // 应用删除标记到本地记录
+    Object.keys(deletedMap).forEach((id) => {
+      const existing = localMap[id];
+      if (existing) {
+        const locTime = String(existing.updatedAt || existing.createdAt || '');
+        if (String(deletedMap[id]) >= locTime) {
+          delete localMap[id];
+          deletedCount += 1;
+        }
+      }
+    });
+
+    state.records = sortRecords(Object.values(localMap));
+    state.deletedRecords = deletedMap;
+    saveState(state, customStorage);
+    return { state, addedCount, updatedCount, deletedCount };
+  }
+
+  function importMergeBackupJSON(jsonString, customStorage) {
+    const parsed = JSON.parse(jsonString);
+    if (!parsed || !Array.isArray(parsed.records)) {
+      throw new Error('同步文件格式不正确');
+    }
+    return mergeRecords(parsed.records, parsed.deletedRecords || {}, customStorage);
+  }
+
+  function utf8ToBase64(str) {
+    const bytes = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_, p1) => String.fromCharCode(parseInt(p1, 16)));
+    if (typeof btoa === 'function') return btoa(bytes);
+    return Buffer.from(str, 'utf8').toString('base64');
+  }
+
+  function base64ToUtf8(b64) {
+    const bin = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
+    const pct = Array.prototype.map.call(bin, (ch) => '%' + ('00' + ch.charCodeAt(0).toString(16)).slice(-2)).join('');
+    return decodeURIComponent(pct);
+  }
+
+  function exportSyncCode(customStorage) {
+    const state = loadState(customStorage);
+    const payload = {
+      v: 1,
+      records: state.records,
+      deletedRecords: state.deletedRecords || {}
+    };
+    return 'BABY_SYNC_V1:' + utf8ToBase64(JSON.stringify(payload));
+  }
+
+  function importMergeSyncCode(codeText, customStorage) {
+    const trimmed = String(codeText || '').trim();
+    if (!trimmed.startsWith('BABY_SYNC_V1:')) {
+      throw new Error('同步口令格式不对，请完整复制对方发来的口令');
+    }
+    const rawJson = base64ToUtf8(trimmed.slice('BABY_SYNC_V1:'.length));
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || !Array.isArray(parsed.records)) {
+      throw new Error('同步口令内容已损坏');
+    }
+    return mergeRecords(parsed.records, parsed.deletedRecords || {}, customStorage);
   }
 
   function getSampleRecords(dateYMD) {
@@ -648,6 +785,10 @@
     buildShareText,
     exportBackupJSON,
     importBackupJSON,
+    importMergeBackupJSON,
+    mergeRecords,
+    exportSyncCode,
+    importMergeSyncCode,
     getSampleRecords
   };
 });
