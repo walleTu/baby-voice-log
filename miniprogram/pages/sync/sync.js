@@ -1,0 +1,288 @@
+const Parser = require('../../utils/parser.js');
+const Storage = require('../../utils/storage.js');
+const Cloud = require('../../utils/cloud.js');
+
+const REQ_ITEMS = [
+  { id: 'diet', label: '饮食' },
+  { id: 'water', label: '喝水' },
+  { id: 'sleep', label: '睡觉' },
+  { id: 'diaper', label: '拉撒' },
+  { id: 'outdoor', label: '户外' }
+];
+
+Page({
+  data: {
+    pasteCode: '',
+    showCloudGuide: false,
+    cloudForm: {
+      enabled: false,
+      envId: '',
+      familyCode: ''
+    },
+    cloudStatusMsg: '',
+    cloudStatusOk: true,
+    babyName: '宝宝',
+    birthDate: '',
+    reqOptions: []
+  },
+
+  onShow() {
+    this.loadForm();
+  },
+
+  loadForm() {
+    const st = Storage.loadState();
+    const s = st.settings || {};
+    const cs = s.cloudSync || {};
+    const reqSet = new Set(s.requiredCategories || ['diet', 'water', 'sleep']);
+    this.setData({
+      cloudForm: {
+        enabled: Boolean(cs.enabled),
+        envId: cs.envId || '',
+        familyCode: cs.familyCode || ''
+      },
+      babyName: s.babyName || '宝宝',
+      birthDate: s.birthDate || '',
+      reqOptions: REQ_ITEMS.map((it) => ({ id: it.id, label: it.label, checked: reqSet.has(it.id) }))
+    });
+  },
+
+  onCopyRecentSyncCode() {
+    const code = Storage.exportSyncCode(null, 7);
+    wx.setClipboardData({
+      data: code,
+      success: () => wx.showToast({ title: '已复制近7天短口令', icon: 'success' })
+    });
+  },
+
+  onCopyAllSyncCode() {
+    const code = Storage.exportSyncCode();
+    wx.setClipboardData({
+      data: code,
+      success: () => wx.showToast({ title: '已复制全部口令', icon: 'success' })
+    });
+  },
+
+  onExportFileToWechat() {
+    const json = Storage.exportBackupJSON();
+    const fileName = `宝宝日记备份_${Parser.formatDateYMD(new Date())}.json`;
+    const filePath = `${wx.env.USER_DATA_PATH}/${fileName}`;
+    try {
+      const fs = wx.getFileSystemManager();
+      fs.writeFileSync(filePath, json, 'utf8');
+      if (typeof wx.shareFileMessage === 'function') {
+        wx.shareFileMessage({
+          filePath,
+          fileName,
+          success: () => wx.showToast({ title: '已发送备份文件', icon: 'success' }),
+          fail: () => {
+            wx.setClipboardData({
+              data: json,
+              success: () => wx.showToast({ title: '当前环境不支持发文件，已复制备份内容', icon: 'none' })
+            });
+          }
+        });
+      } else {
+        wx.setClipboardData({
+          data: json,
+          success: () => wx.showToast({ title: '已复制完整备份内容', icon: 'none' })
+        });
+      }
+    } catch (_err) {
+      wx.showToast({ title: '生成备份文件失败', icon: 'none' });
+    }
+  },
+
+  readChosenWechatJson(onContent) {
+    if (typeof wx.chooseMessageFile !== 'function') {
+      wx.showToast({ title: '当前基础库不支持从聊天选文件', icon: 'none' });
+      return;
+    }
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      extension: ['json'],
+      success: (res) => {
+        const file = res.tempFiles && res.tempFiles[0];
+        if (!file) return;
+        try {
+          const fs = wx.getFileSystemManager();
+          const content = fs.readFileSync(file.path, 'utf8');
+          onContent(content);
+        } catch (_err) {
+          wx.showToast({ title: '读取文件失败，请确认是 .json 备份文件', icon: 'none' });
+        }
+      }
+    });
+  },
+
+  onImportMergeFile() {
+    this.readChosenWechatJson((content) => {
+      try {
+        const res = Storage.importMergeBackupJSON(content);
+        const app = getApp();
+        if (app && typeof app.triggerBackgroundSync === 'function') app.triggerBackgroundSync();
+        wx.showToast({
+          title: `合并成功：+${res.addedCount}条记录 +${res.diaryAdded}篇日记`,
+          icon: 'success'
+        });
+      } catch (err) {
+        wx.showToast({ title: err.message || '文件格式不对', icon: 'none' });
+      }
+    });
+  },
+
+  onImportRestoreFile() {
+    this.readChosenWechatJson((content) => {
+      wx.showModal({
+        title: '确认覆盖恢复',
+        content: '这会用所选文件替换当前手机里的记录和日记，确定吗？',
+        success: (r) => {
+          if (!r.confirm) return;
+          try {
+            Storage.importRestoreBackupJSON(content);
+            this.loadForm();
+            wx.showToast({ title: '已从文件恢复', icon: 'success' });
+          } catch (err) {
+            wx.showToast({ title: err.message || '文件格式不对', icon: 'none' });
+          }
+        }
+      });
+    });
+  },
+
+  onInputPasteCode(e) { this.setData({ pasteCode: e.detail.value }); },
+
+  onMergeSyncCode() {
+    const raw = this.data.pasteCode.trim();
+    if (!raw) {
+      wx.showToast({ title: '请先粘贴同步口令', icon: 'none' });
+      return;
+    }
+    try {
+      const res = Storage.importMergeSyncCode(raw);
+      this.setData({ pasteCode: '' });
+      const app = getApp();
+      if (app && typeof app.triggerBackgroundSync === 'function') app.triggerBackgroundSync();
+      wx.showToast({
+        title: `合并完成：+${res.addedCount}条记录 +${res.diaryAdded}篇日记`,
+        icon: 'success'
+      });
+    } catch (err) {
+      wx.showToast({ title: err.message || '口令格式不对', icon: 'none' });
+    }
+  },
+
+  onToggleGuide() { this.setData({ showCloudGuide: !this.data.showCloudGuide }); },
+  onInputEnvId(e) { this.setData({ 'cloudForm.envId': e.detail.value.trim() }); },
+  onInputFamilyCode(e) { this.setData({ 'cloudForm.familyCode': e.detail.value.trim() }); },
+  onToggleCloudEnabled() { this.setData({ 'cloudForm.enabled': !this.data.cloudForm.enabled }); },
+
+  onGenFamilyCode() {
+    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+    this.setData({ 'cloudForm.familyCode': `BABY-${rand}` });
+  },
+
+  async onTestCloud() {
+    const app = getApp();
+    if (this.data.cloudForm.envId && typeof wx !== 'undefined' && wx.cloud) {
+      try {
+        wx.cloud.init({ env: this.data.cloudForm.envId, traceUser: true });
+      } catch (_err) {}
+    } else if (app) {
+      app.initCloud();
+    }
+    const res = await Cloud.testCloudConnection(this.data.cloudForm);
+    this.setData({ cloudStatusOk: res.ok, cloudStatusMsg: res.message });
+  },
+
+  async onSaveAndSyncCloud() {
+    const form = Object.assign({}, this.data.cloudForm);
+    if (!form.familyCode) {
+      const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+      form.familyCode = `BABY-${rand}`;
+    }
+    form.enabled = true;
+    this.setData({ cloudForm: form });
+    Storage.updateSettings({ cloudSync: form });
+
+    const app = getApp();
+    if (app) app.initCloud();
+    const res = await Cloud.syncAllWithCloud(form);
+    if (res.ok) {
+      this.setData({
+        cloudStatusOk: true,
+        cloudStatusMsg: `同步成功！新增${res.addedCount}条记录、${res.diaryAdded}篇日记，上传${res.pushedCount}项`
+      });
+    } else {
+      this.setData({ cloudStatusOk: false, cloudStatusMsg: res.message });
+    }
+  },
+
+  onShareAppMessage() {
+    const cs = this.data.cloudForm;
+    const query = cs.familyCode
+      ? `?familyCode=${encodeURIComponent(cs.familyCode)}&envId=${encodeURIComponent(cs.envId || '')}&cloudEnabled=${cs.enabled ? '1' : '0'}`
+      : '';
+    return {
+      title: `${this.data.babyName || '宝宝'}的日常与日记本`,
+      path: `/pages/index/index${query}`
+    };
+  },
+
+  onInputBabyName(e) { this.setData({ babyName: e.detail.value }); },
+  onBirthDateChange(e) { this.setData({ birthDate: e.detail.value }); },
+
+  onToggleReqCat(e) {
+    const id = e.currentTarget.dataset.id;
+    this.setData({
+      reqOptions: this.data.reqOptions.map((it) => (it.id === id ? Object.assign({}, it, { checked: !it.checked }) : it))
+    });
+  },
+
+  onSaveProfile() {
+    const req = this.data.reqOptions.filter((o) => o.checked).map((o) => o.id);
+    Storage.updateSettings({
+      babyName: this.data.babyName.trim() || '宝宝',
+      birthDate: this.data.birthDate,
+      requiredCategories: req.length ? req : ['diet', 'water', 'sleep']
+    });
+    wx.showToast({ title: '设置已保存', icon: 'success' });
+  },
+
+  onLoadSample() {
+    const today = Parser.formatDateYMD(new Date());
+    Storage.addRecords(Storage.getSampleRecords(today));
+    Storage.saveDiary({
+      date: today,
+      mood: '不舒服',
+      title: '早上有点低烧，喝了美林后精神好多了',
+      content: '早上九点量体温38.6度还流鼻涕，喂完5毫升美林后到中午退到37.3度，睡了一个半小时。',
+      snapshotSummary: '饮食2次(奶120ml) · 喝水50ml · 最高38.6℃'
+    });
+    wx.showToast({ title: '已填入示例数据与日记', icon: 'success' });
+  },
+
+  onCopyAllReport() {
+    const st = Storage.loadState();
+    const today = Parser.formatDateYMD(new Date());
+    const text = Storage.buildDoctorSummaryText(st.records, today, st.settings.requiredCategories, st.settings.babyName);
+    wx.setClipboardData({
+      data: text,
+      success: () => wx.showToast({ title: '已复制汇总报告', icon: 'success' })
+    });
+  },
+
+  onClearAll() {
+    wx.showModal({
+      title: '确认清空',
+      content: '确定要清空手机本地的全部日常记录与宝宝日记吗？',
+      success: (res) => {
+        if (!res.confirm) return;
+        const st = Storage.loadState();
+        Storage.saveState({ version: 1, records: [], diaries: [], deletedRecords: {}, deletedDiaries: {}, settings: st.settings });
+        wx.showToast({ title: '已全部清空', icon: 'none' });
+      }
+    });
+  }
+});

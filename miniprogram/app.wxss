@@ -1,0 +1,116 @@
+page {
+  background-color: #FFF9F5;
+  color: #3B2F2A;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+view, text, input, textarea, button, scroll-view {
+  box-sizing: border-box;
+}
+
+.page-wrap {
+  padding: 20rpx 24rpx 48rpx;
+}
+
+.card {
+  background: #FFFFFF;
+  border: 2rpx solid #F0DFD5;
+  border-radius: 28rpx;
+  padding: 22rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 8rpx 28rpx rgba(74, 52, 42, 0.06);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #FF9A76, #FF6B6B);
+  color: #FFFFFF;
+  border-radius: 22rpx;
+  font-size: 28rpx;
+  font-weight: 700;
+  padding: 18rpx 28rpx;
+  text-align: center;
+  border: none;
+  line-height: 1.3;
+}
+
+.btn-primary::after,
+.btn-secondary::after,
+.btn-danger::after {
+  border: none;
+}
+
+.btn-secondary {
+  background: #FFF2EA;
+  color: #3B2F2A;
+  border: 2rpx solid #F0DFD5;
+  border-radius: 20rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  padding: 14rpx 22rpx;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.btn-danger {
+  background: #FEF2F2;
+  color: #DC2626;
+  border: 2rpx solid #FECACA;
+  border-radius: 20rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  padding: 14rpx 22rpx;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.cat-badge {
+  display: inline-block;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+.badge-diet { background: #FFF0EB; color: #C2410C; }
+.badge-water { background: #E7FAF8; color: #0F766E; }
+.badge-sleep { background: #F1EFFF; color: #5B21B6; }
+.badge-nightwake { background: #EEF2FF; color: #3730A3; }
+.badge-diaper { background: #FFF5E4; color: #B45309; }
+.badge-outdoor { background: #ECFDF5; color: #15803D; }
+.badge-symptom { background: #FEE2E2; color: #B91C1C; }
+.badge-medicine { background: #E0F2FE; color: #0369A1; }
+.badge-other { background: #EEF4FA; color: #1E40AF; }
+
+.status-ok {
+  color: #15803D;
+  background: #DCFCE7;
+  font-size: 21rpx;
+  font-weight: 700;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+}
+
+.status-warn {
+  color: #B45309;
+  background: #FEF3C7;
+  font-size: 21rpx;
+  font-weight: 700;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+}
+
+.muted {
+  color: #84726A;
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #3B2F2A;
+  margin-bottom: 14rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

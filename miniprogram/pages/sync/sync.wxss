@@ -1,0 +1,149 @@
+.desc {
+  font-size: 23rpx;
+  color: #84726A;
+  margin-bottom: 12rpx;
+}
+
+.paste-row {
+  display: flex;
+  gap: 12rpx;
+  align-items: center;
+}
+
+.paste-input {
+  flex: 1;
+  height: 72rpx;
+  background: #FFFDFB;
+  border: 2rpx solid #F0DFD5;
+  border-radius: 16rpx;
+  padding: 0 16rpx;
+  font-size: 25rpx;
+}
+
+.merge-btn {
+  padding: 16rpx 28rpx;
+  flex-shrink: 0;
+}
+
+.rand-btn {
+  padding: 16rpx 24rpx;
+  flex-shrink: 0;
+}
+
+.guide-toggle {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #E85E3D;
+  margin-bottom: 12rpx;
+}
+
+.guide-box {
+  background: #FFFBF8;
+  border: 2rpx solid #F0DFD5;
+  border-radius: 16rpx;
+  padding: 14rpx 18rpx;
+  font-size: 22rpx;
+  color: #84726A;
+  margin-bottom: 16rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.field {
+  margin-bottom: 16rpx;
+}
+
+.lbl {
+  display: block;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #84726A;
+  margin-bottom: 8rpx;
+}
+
+.ipt {
+  height: 72rpx;
+  background: #FFFDFB;
+  border: 2rpx solid #F0DFD5;
+  border-radius: 16rpx;
+  padding: 0 16rpx;
+  font-size: 25rpx;
+}
+
+.box-txt {
+  line-height: 72rpx;
+}
+
+.switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+.cloud-msg {
+  padding: 14rpx 16rpx;
+  border-radius: 14rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  margin-bottom: 14rpx;
+}
+
+.cloud-msg.ok {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.cloud-msg.err {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+
+.three-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10rpx;
+}
+
+.share-btn {
+  margin: 0;
+  font-size: 24rpx;
+  padding: 14rpx 10rpx;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14rpx;
+}
+
+.req-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.req-pill {
+  background: #FFFBF8;
+  border: 2rpx solid #F0DFD5;
+  border-radius: 999rpx;
+  padding: 10rpx 22rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #84726A;
+}
+
+.req-pill.active {
+  background: #FFF0EB;
+  border-color: #FF7A59;
+  color: #E85E3D;
+}
+
+.divider-line {
+  height: 2rpx;
+  background: #F4E6DE;
+  margin: 18rpx 0 16rpx;
+}

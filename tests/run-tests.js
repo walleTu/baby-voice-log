@@ -354,6 +354,48 @@ async function runCloudSyncTests() {
 
   passed += 1;
   console.log('PASS: 免费云端双向实时同步与家人共享链接编解码');
+
+  // 网页版新增能力：日记本、自定义常用选项、交接倒计时、一键同上与体温走势
+  const webExtraStore = createMockStorage();
+  Storage.saveDiary({
+    id: 'wd_1',
+    date: '2026-12-23',
+    mood: '开心',
+    title: '会叫妈妈了',
+    content: '今天清楚地叫了一声妈妈',
+    snapshotSummary: '饮食2次(奶300ml)'
+  }, webExtraStore);
+  assert.strictEqual(Storage.loadState(webExtraStore).diaries.length, 1);
+
+  Storage.addQuickOption('sleep', 'items', '抱睡', webExtraStore);
+  Storage.addQuickOption('sleep', 'amounts', '45分钟', webExtraStore);
+  const qLists = Storage.getQuickOptionLists('sleep', ['午睡', '小睡', '夜觉'], ['还在睡(计时)', '30分钟'], webExtraStore);
+  assert.ok(qLists.items.includes('抱睡') && qLists.amounts.includes('45分钟'));
+
+  Storage.addRecords([
+    { date: '2026-12-23', time: '09:00', category: 'diet', item: '配方奶', amount: '150ml' },
+    { date: '2026-12-23', time: '10:00', category: 'symptom', item: '发烧', amount: '38.8℃', temperature: 38.8 },
+    { date: '2026-12-23', time: '13:00', category: 'symptom', item: '复测体温', amount: '37.4℃', temperature: 37.4 }
+  ], webExtraStore);
+
+  const webRecs = Storage.loadState(webExtraStore).records;
+  const timers = Storage.buildHandoverTimers(webRecs, new Date('2026-12-23T14:00:00'));
+  assert.ok(timers.some((t) => t.key === 'milk' && t.label.includes('5小时')));
+  const repeat = Storage.getLastRepeatableRecord(webRecs);
+  assert.ok(repeat && repeat.record.item === '配方奶');
+  const trace = Storage.buildSymptomTrace(webRecs, '2026-12-23');
+  assert.strictEqual(trace.tempSeries.length, 2);
+  assert.ok(trace.tempTrendText.includes('降 1.4℃'));
+
+  const partnerStore = createMockStorage();
+  const codeV2 = Storage.exportSyncCode(webExtraStore);
+  assert.ok(codeV2.startsWith('BABY_SYNC_V2:'));
+  const mergeV2 = Storage.importMergeSyncCode(codeV2, partnerStore);
+  assert.strictEqual(mergeV2.addedCount, 3);
+  assert.strictEqual(mergeV2.diaryAdded, 1);
+
+  passed += 1;
+  console.log('PASS: 网页版同步增强：日记本、自定义常用选项、交接倒计时与体温走势');
   console.log(`\n共通过 ${passed} 项测试`);
 }
 

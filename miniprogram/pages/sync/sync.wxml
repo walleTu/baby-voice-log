@@ -1,0 +1,98 @@
+<view class="page-wrap">
+  <!-- 宝宝信息与设置（最常用置顶） -->
+  <view class="card">
+    <view class="section-title"><text>👶 宝宝档案与提醒项</text></view>
+    <view class="two-col">
+      <view class="field">
+        <text class="lbl">宝宝昵称</text>
+        <input class="ipt" value="{{babyName}}" bindinput="onInputBabyName" placeholder="宝宝" />
+      </view>
+      <view class="field">
+        <text class="lbl">出生日期（算月龄用）</text>
+        <picker mode="date" value="{{birthDate}}" bindchange="onBirthDateChange">
+          <view class="ipt box-txt">{{birthDate || '点击选择'}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view class="field">
+      <text class="lbl">每天必记大项（未记时温柔提醒）</text>
+      <view class="req-row">
+        <view wx:for="{{reqOptions}}" wx:key="id" class="req-pill {{item.checked ? 'active' : ''}}" data-id="{{item.id}}" bindtap="onToggleReqCat">{{item.label}}</view>
+      </view>
+    </view>
+
+    <view class="btn-primary" bindtap="onSaveProfile">保存宝宝设置</view>
+  </view>
+
+  <!-- 家人双端同步 -->
+  <view class="card">
+    <view class="section-title">
+      <text>👨‍👩‍👧 家人一起记（双人同步）</text>
+    </view>
+    <view class="desc">爸爸妈妈一起带娃时，可用微信传口令/文件合并，或填同一个家庭暗号自动同步。</view>
+
+    <!-- 自动同步常用区 -->
+    <view class="field">
+      <text class="lbl">家庭同步暗号（家人填一样的即可自动互通）</text>
+      <view class="paste-row">
+        <input class="paste-input" value="{{cloudForm.familyCode}}" bindinput="onInputFamilyCode" placeholder="如：BABY-2026" />
+        <view class="btn-secondary rand-btn" bindtap="onGenFamilyCode">随机</view>
+      </view>
+    </view>
+
+    <view class="switch-row" bindtap="onToggleCloudEnabled">
+      <text>开启自动同步</text>
+      <switch checked="{{cloudForm.enabled}}" color="#FF7A59" />
+    </view>
+
+    <view wx:if="{{cloudStatusMsg}}" class="cloud-msg {{cloudStatusOk ? 'ok' : 'err'}}">{{cloudStatusMsg}}</view>
+
+    <view class="two-col" style="margin-bottom: 14rpx;">
+      <view class="btn-primary" bindtap="onSaveAndSyncCloud">保存并立即同步</view>
+      <button class="btn-secondary share-btn" open-type="share">转发给家人</button>
+    </view>
+
+    <view class="guide-toggle" bindtap="onToggleGuide">{{showCloudGuide ? '收起首次开通指引 ▲' : '⚙️ 首次使用自动同步？点这里看开通配置 ▼'}}</view>
+    <view wx:if="{{showCloudGuide}}" class="guide-box">
+      <view>1. 在微信开发者工具顶部点「云开发」开通免费版（已开通可忽略）。</view>
+      <view>2. 在数据库新建两个表：baby_sync_records 和 baby_sync_diaries，并开启读写权限。</view>
+      <view>3. 如果有多个环境才需填写下方编号，只开了一个留空即可：</view>
+      <view class="field" style="margin-top:8rpx; margin-bottom:8rpx;">
+        <input class="ipt" value="{{cloudForm.envId}}" bindinput="onInputEnvId" placeholder="环境 ID（通常留空即可）" />
+      </view>
+      <view class="btn-secondary" style="text-align:center;" bindtap="onTestCloud">测试云端连接</view>
+    </view>
+
+    <view class="divider-line"></view>
+
+    <!-- 免配置微信传口令/文件 -->
+    <view class="lbl">免开通方式：微信发口令 / 文件给另一半</view>
+    <view class="two-col" style="margin: 10rpx 0;">
+      <view class="btn-secondary" bindtap="onCopyRecentSyncCode">📤 复制近7天短口令</view>
+      <view class="btn-secondary" bindtap="onExportFileToWechat">📁 导出文件发微信</view>
+    </view>
+    <view class="paste-row" style="margin-bottom: 12rpx;">
+      <input class="paste-input" value="{{pasteCode}}" bindinput="onInputPasteCode" placeholder="粘贴另一半发来的同步口令" />
+      <view class="btn-primary merge-btn" bindtap="onMergeSyncCode">合并</view>
+    </view>
+    <view class="two-col">
+      <view class="btn-secondary" bindtap="onCopyAllSyncCode">📋 复制全部口令</view>
+      <view class="btn-secondary" bindtap="onImportMergeFile">📂 选微信文件合并</view>
+    </view>
+  </view>
+
+  <!-- 数据管理 -->
+  <view class="card">
+    <view class="section-title"><text>🧰 备份与示例数据</text></view>
+    <view class="two-col" style="margin-bottom: 14rpx;">
+      <view class="btn-secondary" bindtap="onLoadSample">填入2天发烧溯源示例</view>
+      <view class="btn-secondary" bindtap="onCopyAllReport">复制今日完整汇报</view>
+    </view>
+    <view class="two-col">
+      <view class="btn-secondary" bindtap="onExportFileToWechat">备份文件发给自己</view>
+      <view class="btn-secondary" bindtap="onImportRestoreFile">选微信文件覆盖恢复</view>
+    </view>
+    <view class="btn-danger" style="margin-top:16rpx;" bindtap="onClearAll">清空本机全部记录与日记</view>
+  </view>
+</view>

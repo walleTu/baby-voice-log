@@ -1,0 +1,131 @@
+<view class="page-wrap">
+  <!-- 顶部切换 -->
+  <view class="diary-tabs">
+    <view class="d-tab {{mode === 'write' ? 'active' : ''}}" data-mode="write" bindtap="onSwitchMode">✍️ 写日记</view>
+    <view class="d-tab {{mode === 'list' ? 'active' : ''}}" data-mode="list" bindtap="onSwitchMode">📖 日记本 ({{allDiaries.length}})</view>
+  </view>
+
+  <!-- 写日记模式 -->
+  <block wx:if="{{mode === 'write'}}">
+    <view class="card">
+      <view class="diary-date-row">
+        <picker mode="date" value="{{form.date}}" bindchange="onFormDateChange">
+          <view class="date-badge">📅 {{form.date}} {{ageText ? '· ' + ageText : ''}}</view>
+        </picker>
+        <text wx:if="{{editingId}}" class="cancel-edit" bindtap="onCancelEdit">取消编辑</text>
+      </view>
+
+      <!-- 心情选择 -->
+      <view class="block">
+        <text class="lbl">今天状态/心情</text>
+        <view class="mood-row">
+          <view wx:for="{{moodOptions}}" wx:key="label" class="mood-pill {{form.mood === item.label ? 'selected' : ''}}" data-mood="{{item.label}}" bindtap="onSelectMood">{{item.icon}} {{item.label}}</view>
+        </view>
+      </view>
+
+      <!-- 标题 -->
+      <view class="block">
+        <text class="lbl">日记标题 / 今日亮点（可选）</text>
+        <input class="title-input" value="{{form.title}}" bindinput="onInputTitle" placeholder="比如：今天自己扶着站起来了！" />
+      </view>
+
+      <!-- 正文 -->
+      <view class="block">
+        <view class="lbl-row">
+          <text class="lbl">日记正文</text>
+          <view
+            class="diary-voice-btn {{voiceListening ? 'listening' : ''}}"
+            bindtouchstart="onVoiceTouchStart"
+            bindtouchend="onVoiceTouchEnd"
+            bindtouchcancel="onVoiceTouchCancel"
+          >
+            <text>{{voiceListening ? '🎙️ 松开填入正文' : '🎤 按住说话写日记'}}</text>
+          </view>
+        </view>
+        <view wx:if="{{voiceListening}}" class="diary-voice-banner">
+          <text class="diary-voice-status">{{voiceStatusText}}</text>
+          <text wx:if="{{voiceLiveText}}" class="diary-voice-live">{{voiceLiveText}}</text>
+        </view>
+        <textarea class="content-area" value="{{form.content}}" bindinput="onInputContent" maxlength="-1" auto-height placeholder="按住上方按钮直接说话，或写下宝宝今天的可爱瞬间..." />
+      </view>
+
+      <!-- 照片 -->
+      <view class="block">
+        <text class="lbl">今日照片（本地保存，最多9张）</text>
+        <view class="photo-grid">
+          <view wx:for="{{form.photos}}" wx:key="*this" class="photo-item">
+            <image class="photo-img" src="{{item}}" mode="aspectFill" data-src="{{item}}" bindtap="onPreviewFormPhoto" />
+            <view class="photo-del" data-idx="{{index}}" catchtap="onRemoveFormPhoto">✕</view>
+          </view>
+          <view wx:if="{{form.photos.length < 9}}" class="photo-add" bindtap="onChoosePhotos">
+            <text class="add-plus">+</text>
+            <text class="add-txt">加照片</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 自动附注今日吃喝拉撒睡概况 -->
+      <view class="snap-box" bindtap="onToggleAttachSummary">
+        <checkbox checked="{{attachSummary}}" color="#FF7A59" />
+        <view class="snap-text">
+          <text class="snap-title">在日记底部附上今日吃喝睡概况</text>
+          <text class="snap-preview">{{todayCompactLine}}</text>
+        </view>
+      </view>
+
+      <view class="btn-primary" style="margin-top:20rpx;" bindtap="onSaveDiary">{{editingId ? '保存修改' : '保存这篇日记'}}</view>
+    </view>
+
+    <!-- 今日已写日记预览 -->
+    <view wx:if="{{todayDiaries.length > 0}}" class="today-saved">
+      <view class="section-title"><text>今日已记录 ({{todayDiaries.length}})</text></view>
+      <view wx:for="{{todayDiaries}}" wx:key="id" class="card diary-card">
+        <view class="dc-head">
+          <text class="dc-date">{{item.date}}</text>
+          <text class="mood-tag">{{item.mood}}</text>
+        </view>
+        <view wx:if="{{item.title}}" class="dc-title">{{item.title}}</view>
+        <text class="dc-content">{{item.content}}</text>
+        <view wx:if="{{item.photos && item.photos.length > 0}}" class="dc-photos">
+          <image wx:for="{{item.photos}}" wx:for-item="img" wx:key="*this" class="dc-img" src="{{img}}" mode="aspectFill" data-src="{{img}}" data-list="{{item.photos}}" bindtap="onPreviewListPhoto" />
+        </view>
+        <view wx:if="{{item.snapshotSummary}}" class="dc-snap">📊 {{item.snapshotSummary}}</view>
+        <view class="dc-actions">
+          <text class="dc-act" data-id="{{item.id}}" bindtap="onEditDiary">编辑</text>
+          <text class="dc-act" data-id="{{item.id}}" bindtap="onCopyDiary">复制</text>
+          <text class="dc-act del" data-id="{{item.id}}" bindtap="onDeleteDiary">删除</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 日记本时光轴模式 -->
+  <block wx:else>
+    <view class="search-bar card">
+      <input class="search-input" value="{{searchKey}}" bindinput="onInputSearch" placeholder="🔍 搜索日记标题、内容或心情..." />
+    </view>
+
+    <view wx:if="{{filteredDiaries.length === 0}}" class="card empty-diary">
+      <view class="empty-t">还没有日记记录</view>
+      <view class="empty-d">点击上方“✍️ 写日记”记录宝宝今天的成长故事吧</view>
+    </view>
+
+    <view wx:for="{{filteredDiaries}}" wx:key="id" class="card diary-card">
+      <view class="dc-head">
+        <text class="dc-date">{{item.date}} {{item.ageAtDate ? '· ' + item.ageAtDate : ''}}</text>
+        <text class="mood-tag">{{item.mood}}</text>
+      </view>
+      <view wx:if="{{item.title}}" class="dc-title">{{item.title}}</view>
+      <text class="dc-content">{{item.content}}</text>
+      <view wx:if="{{item.photos && item.photos.length > 0}}" class="dc-photos">
+        <image wx:for="{{item.photos}}" wx:for-item="img" wx:key="*this" class="dc-img" src="{{img}}" mode="aspectFill" data-src="{{img}}" data-list="{{item.photos}}" bindtap="onPreviewListPhoto" />
+      </view>
+      <view wx:if="{{item.snapshotSummary}}" class="dc-snap">📊 {{item.snapshotSummary}}</view>
+      <view class="dc-actions">
+        <text class="dc-act" data-id="{{item.id}}" bindtap="onEditDiary">编辑</text>
+        <text class="dc-act" data-id="{{item.id}}" bindtap="onCopyDiary">复制</text>
+        <text class="dc-act del" data-id="{{item.id}}" bindtap="onDeleteDiary">删除</text>
+      </view>
+    </view>
+  </block>
+</view>

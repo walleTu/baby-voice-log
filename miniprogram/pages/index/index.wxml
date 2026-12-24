@@ -1,0 +1,429 @@
+<view class="page-wrap index-page">
+  <!-- 日期切换 -->
+  <view class="date-bar card">
+    <view class="date-nav-btn" bindtap="onPrevDay">‹ 前一天</view>
+    <picker mode="date" value="{{selectedDate}}" bindchange="onDateChange">
+      <view class="date-center">
+        <text class="date-friendly">{{friendlyDate}}</text>
+        <text class="date-raw">{{selectedDate}}</text>
+      </view>
+    </picker>
+    <view class="date-nav-btn" bindtap="onNextDay">后一天 ›</view>
+  </view>
+
+  <!-- 单行交接倒计时（仅今天有数据时展示） -->
+  <scroll-view wx:if="{{isToday && handoverItems.length > 0}}" scroll-x class="handover-strip" enable-flex>
+    <view class="handover-inner">
+      <view wx:for="{{handoverItems}}" wx:key="key" class="handover-pill">{{item.label}}</view>
+    </view>
+  </scroll-view>
+
+  <!-- 正在睡觉实时横幅 -->
+  <view wx:if="{{summary.activeSleepRecord}}" class="sleep-banner">
+    <view class="sleep-banner-text">😴 宝宝正在{{summary.activeSleepRecord.item || '睡觉'}}（{{summary.activeSleepRecord.time || '刚才'}}入睡{{activeSleepElapsed}}）</view>
+    <view class="wake-btn" bindtap="onWakeUpNow">宝宝醒了</view>
+  </view>
+
+  <!-- 6维日常与健康概览 -->
+  <view class="summary-grid">
+    <view class="summary-card {{dietMissing && !isGentleMissingMode ? 'card-missing' : ''}}" data-mode="milk" data-cat="diet" bindtap="onTapSummaryCard">
+      <view class="sum-head">
+        <view class="dot dot-diet"></view>
+        <text class="sum-title">饮食</text>
+        <text class="sum-status {{dietMissing ? (isGentleMissingMode ? 'gentle' : 'warn') : 'ok'}}">{{dietMissing ? (isGentleMissingMode ? '待记' : '缺') : (summary.dietCount ? '✓' : '')}}</text>
+      </view>
+      <view class="sum-val">{{dietHeroVal}}</view>
+      <view class="sum-sub">{{dietSubText}}</view>
+    </view>
+
+    <view class="summary-card {{waterMissing && !isGentleMissingMode ? 'card-missing' : ''}}" data-mode="water" data-cat="water" bindtap="onTapSummaryCard">
+      <view class="sum-head">
+        <view class="dot dot-water"></view>
+        <text class="sum-title">喝水</text>
+        <text class="sum-status {{waterMissing ? (isGentleMissingMode ? 'gentle' : 'warn') : 'ok'}}">{{waterMissing ? (isGentleMissingMode ? '待记' : '缺') : (summary.waterCount ? '✓' : '')}}</text>
+      </view>
+      <view class="sum-val">{{waterHeroVal}}</view>
+      <view class="sum-sub">{{waterSubText}}</view>
+    </view>
+
+    <view class="summary-card {{sleepMissing && !isGentleMissingMode ? 'card-missing' : ''}}" data-mode="sleep" data-cat="sleep" bindtap="onTapSummaryCard">
+      <view class="sum-head">
+        <view class="dot dot-sleep"></view>
+        <text class="sum-title">睡觉/夜醒</text>
+        <text class="sum-status {{sleepMissing ? (isGentleMissingMode ? 'gentle' : 'warn') : 'ok'}}">{{sleepMissing ? (isGentleMissingMode ? '待记' : '缺') : (summary.sleepCount ? '✓' : '')}}</text>
+      </view>
+      <view class="sum-val">{{summary.totalSleepText}}</view>
+      <view class="sum-sub">共{{summary.sleepCount}}觉 · 夜醒{{summary.nightWakeCount}}次</view>
+    </view>
+
+    <view class="summary-card {{diaperMissing && !isGentleMissingMode ? 'card-missing' : ''}}" data-mode="diaper" data-cat="diaper" bindtap="onTapSummaryCard">
+      <view class="sum-head">
+        <view class="dot dot-diaper"></view>
+        <text class="sum-title">拉撒</text>
+        <text class="sum-status {{summary.hasAbnormalDiaper ? 'danger' : (diaperMissing ? (isGentleMissingMode ? 'gentle' : 'warn') : 'ok')}}">{{summary.hasAbnormalDiaper ? '!' : (diaperMissing ? (isGentleMissingMode ? '待记' : '缺') : (summary.diaperCount ? '✓' : ''))}}</text>
+      </view>
+      <view class="sum-val">{{summary.diaperCount ? ('便' + summary.poopCount + ' 尿' + summary.peeCount) : '未记录'}}</view>
+      <view class="sum-sub">{{summary.hasAbnormalDiaper ? '大便性状异常' : (summary.diaperCount ? '性状已记' : '点此快捷记')}}</view>
+    </view>
+
+    <view class="summary-card {{outdoorMissing && !isGentleMissingMode ? 'card-missing' : ''}}" data-mode="outdoor" data-cat="outdoor" bindtap="onTapSummaryCard">
+      <view class="sum-head">
+        <view class="dot dot-outdoor"></view>
+        <text class="sum-title">户外</text>
+        <text class="sum-status {{outdoorMissing ? (isGentleMissingMode ? 'gentle' : 'warn') : 'ok'}}">{{outdoorMissing ? (isGentleMissingMode ? '待记' : '缺') : (summary.outdoorCount ? '✓' : '')}}</text>
+      </view>
+      <view class="sum-val">{{summary.outdoorSummaryText}}</view>
+      <view class="sum-sub">{{summary.outdoorCount ? ('外出' + summary.outdoorCount + '次') : '点此快捷记'}}</view>
+    </view>
+
+    <view class="summary-card {{summary.maxTemp >= 37.3 ? 'card-alert' : ''}}" data-mode="symptom" data-cat="symptom" bindtap="onTapSummaryCard">
+      <view class="sum-head">
+        <view class="dot dot-symptom"></view>
+        <text class="sum-title">症状/用药</text>
+        <text wx:if="{{summary.maxTemp >= 38.5}}" class="sum-status danger">高热</text>
+        <text wx:else class="sum-med-pill" data-mode="medicine" catchtap="onOpenQuickAdd">+吃药</text>
+      </view>
+      <view class="sum-val">{{symptomMainVal}}</view>
+      <view class="sum-sub">{{summary.medicineCount ? ('用药' + summary.medicineCount + '次') : '体温点卡片 · 吃药点右上'}}</view>
+    </view>
+  </view>
+
+  <!-- 2排快捷记一笔（不遮挡底部视野） -->
+  <view class="qa-inline-bar">
+    <view class="qa-grid">
+      <view wx:if="{{repeatHint}}" class="qa-pill repeat" bindtap="onRepeatLastQuick">⚡{{repeatHint.shortLabel}}</view>
+      <view class="qa-pill" data-mode="milk" bindtap="onOpenQuickAdd">🍼 喝奶</view>
+      <view class="qa-pill" data-mode="meal" bindtap="onOpenQuickAdd">🍚 吃饭</view>
+      <view class="qa-pill" data-mode="water" bindtap="onOpenQuickAdd">💧 喝水</view>
+      <view class="qa-pill" data-mode="sleep" bindtap="onOpenQuickAdd">😴 睡觉</view>
+      <view class="qa-pill" data-mode="diaper" bindtap="onOpenQuickAdd">💩 拉撒</view>
+      <view class="qa-pill med" data-mode="medicine" bindtap="onOpenQuickAdd">💊 吃药</view>
+      <view class="qa-pill alert" data-mode="symptom" bindtap="onOpenQuickAdd">🤒 症状</view>
+      <view class="qa-pill" data-mode="nightWake" bindtap="onOpenQuickAdd">🌙 夜醒</view>
+      <view class="qa-pill" data-mode="outdoor" bindtap="onOpenQuickAdd">🌳 户外</view>
+    </view>
+  </view>
+
+  <!-- 缺漏追问卡片 -->
+  <view wx:if="{{supplementTarget}}" class="supplement-card">
+    <view class="sup-top">
+      <text class="sup-badge">需要补充信息</text>
+      <text class="sup-skip" bindtap="onDismissSupplement">先跳过</text>
+    </view>
+    <view class="sup-prompt">{{supplementTarget.promptMessage}}</view>
+    <view class="chip-row">
+      <view wx:for="{{supplementChips}}" wx:key="*this" class="quick-chip" data-chip="{{item}}" bindtap="onTapSupplementChip">{{item}}</view>
+    </view>
+  </view>
+
+  <!-- 今日待记/补全提醒 -->
+  <view wx:if="{{missingCategoriesText || otherIncomplete.length > 0}}" class="missing-banner {{otherIncomplete.length === 0 && isGentleMissingMode ? 'gentle' : ''}}">
+    <view class="missing-head">{{otherIncomplete.length === 0 && isGentleMissingMode ? '📋 今日待记（点一下直接记）' : '💡 有信息待补充'}}</view>
+    <view class="missing-items">
+      <block wx:if="{{summary.missingCategories.length > 0}}">
+        <view wx:for="{{summary.missingCategories}}" wx:key="id" class="missing-pill" data-cat="{{item.id}}" bindtap="onTapMissingCategory">+ {{item.label}}</view>
+      </block>
+      <block wx:if="{{otherIncomplete.length > 0}}">
+        <view wx:for="{{otherIncomplete}}" wx:key="id" class="missing-pill warn-pill" data-id="{{item.id}}" bindtap="onTapFocusIncomplete">补全：{{item.categoryLabel}}{{item.item ? '(' + item.item + ')' : ''}}</view>
+      </block>
+    </view>
+  </view>
+
+  <!-- 明细表卡片 -->
+  <view class="card table-card">
+    <view class="section-title">
+      <text>今日明细表 ({{filteredRecords.length}})</text>
+      <view class="table-ops">
+        <text class="mini-op" bindtap="onCopyToday">📋 复制</text>
+        <text class="mini-op primary" bindtap="onGoDiary">✍️ 写日记</text>
+      </view>
+    </view>
+
+    <scroll-view scroll-x class="filter-scroll" enable-flex>
+      <view class="filter-row">
+        <view wx:for="{{filters}}" wx:key="id" class="filter-pill {{dailyFilter === item.id ? 'active' : ''}}" data-filter="{{item.id}}" bindtap="onChangeFilter">{{item.label}}</view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{filteredRecords.length === 0}}" class="empty-box">
+      <view class="empty-title">这一天还没有记录</view>
+      <view class="empty-desc">按住底部「🎤 按住说话」直接口述，或点下方快捷标签 1 秒记一笔。</view>
+      <view class="btn-secondary" style="display:inline-block;margin-top:16rpx;" bindtap="onLoadSample">填入2天示例（含发烧溯源）</view>
+    </view>
+
+    <view wx:else class="rec-table">
+      <view class="tr th">
+        <text class="td col-time">时间</text>
+        <text class="td col-cat">类别</text>
+        <text class="td col-item">内容</text>
+        <text class="td col-amt">量/时长/度</text>
+        <text class="td col-stat">状态</text>
+      </view>
+      <view wx:for="{{filteredRecords}}" wx:key="id" class="tr {{item.hasMissing ? 'row-warn' : ''}}" data-id="{{item.id}}" bindtap="onOpenEdit">
+        <text class="td col-time {{!item.time && item.category !== 'sleep' ? 'warn-txt' : ''}}">{{item.timeDisplay}}</text>
+        <view class="td col-cat"><text class="cat-badge {{item.badgeClass}}">{{item.categoryLabel}}</text></view>
+        <view class="td col-item {{!item.item || item.isVagueItem ? 'warn-txt' : ''}}">
+          <text>{{item.item || '待补充'}}</text>
+          <text wx:if="{{item.isNewFood}}" class="new-tag">新</text>
+          <text wx:if="{{item.photos && item.photos.length > 0}}" class="photo-tag">📷</text>
+        </view>
+        <text class="td col-amt {{item.isFever ? 'fever-txt' : ''}}">{{item.amountDisplay}}</text>
+        <view class="td col-stat"><text class="{{item.hasMissing ? 'status-warn' : 'status-ok'}}">{{item.statusDisplay}}</text></view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 底部精简语音/文字输入条 -->
+  <view class="bottom-dock">
+    <view wx:if="{{voiceListening}}" class="voice-listening-banner">
+      <view class="voice-wave-dot"></view>
+      <view class="voice-listening-body">
+        <text class="voice-status">{{voiceStatusText}}</text>
+        <text wx:if="{{voiceLiveText}}" class="voice-live">{{voiceLiveText}}</text>
+      </view>
+    </view>
+    <view class="input-bar">
+      <view
+        class="voice-hold-btn {{voiceListening ? 'listening' : ''}}"
+        bindtouchstart="onVoiceTouchStart"
+        bindtouchend="onVoiceTouchEnd"
+        bindtouchcancel="onVoiceTouchCancel"
+      >
+        <text>{{voiceListening ? '🎙️ 松开识别' : '🎤 按住说话'}}</text>
+      </view>
+      <input class="utterance-input" value="{{utteranceText}}" bindinput="onInputUtterance" confirm-type="send" bindconfirm="onSubmitUtterance" placeholder="或直接打字/键盘听写..." />
+      <view class="btn-primary send-btn" bindtap="onSubmitUtterance">生成</view>
+    </view>
+  </view>
+
+  <!-- 弹窗：1秒快捷添加 -->
+  <view wx:if="{{showQuickAdd}}" class="modal-mask" catchtap="onCloseQuickAdd">
+    <view class="modal-sheet" catchtap="noop">
+      <view class="modal-head">
+        <text class="modal-title">{{quickAddTitle}}</text>
+        <text class="modal-close" bindtap="onCloseQuickAdd">✕</text>
+      </view>
+
+      <view wx:if="{{quickAddMode === 'milk' || quickAddMode === 'meal'}}" class="diet-switch-bar">
+        <view class="diet-switch-btn {{quickAddMode === 'milk' ? 'active' : ''}}" data-mode="milk" bindtap="onSwitchDietMode">🍼 喝奶</view>
+        <view class="diet-switch-btn {{quickAddMode === 'meal' ? 'active' : ''}}" data-mode="meal" bindtap="onSwitchDietMode">🍚 吃饭/辅食</view>
+      </view>
+
+      <view wx:if="{{quickAddMode === 'sleep' || quickAddMode === 'nightWake'}}" class="diet-switch-bar">
+        <view class="diet-switch-btn {{quickAddMode === 'sleep' ? 'active' : ''}}" data-mode="sleep" bindtap="onSwitchDietMode">😴 记睡觉</view>
+        <view class="diet-switch-btn {{quickAddMode === 'nightWake' ? 'active' : ''}}" data-mode="nightWake" bindtap="onSwitchDietMode">🌙 记夜醒</view>
+      </view>
+
+      <view wx:if="{{quickAddMode === 'symptom' || quickAddMode === 'medicine'}}" class="diet-switch-bar">
+        <view class="diet-switch-btn {{quickAddMode === 'symptom' ? 'active' : ''}}" data-mode="symptom" bindtap="onSwitchDietMode">🤒 体温/症状</view>
+        <view class="diet-switch-btn {{quickAddMode === 'medicine' ? 'active' : ''}}" data-mode="medicine" bindtap="onSwitchDietMode">💊 吃药/护理</view>
+      </view>
+
+      <view wx:if="{{qaLastRepeat}}" class="qa-repeat-bar">
+        <text class="qa-repeat-txt">上次：{{qaLastRepeat.label}}</text>
+        <view class="qa-repeat-btn" bindtap="onRepeatModeLast">↻ 照着再记一笔</view>
+      </view>
+
+      <view class="two-col">
+        <view class="field">
+          <text class="field-lbl">日期</text>
+          <picker mode="date" value="{{qaDate}}" bindchange="onQaDateChange">
+            <view class="field-box">{{qaDate}}</view>
+          </picker>
+        </view>
+        <view class="field">
+          <text class="field-lbl">{{qaTimeLabel || '时间'}}</text>
+          <picker mode="time" value="{{qaTime}}" bindchange="onQaTimeChange">
+            <view class="field-box">{{qaTime}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <block wx:if="{{qaIsSymptom}}">
+        <view class="field">
+          <view class="field-lbl-row">
+            <text class="field-lbl">症状表现（可多选）</text>
+            <view class="field-actions">
+              <text wx:if="{{qaManageMode && qaHasCustom}}" class="field-action-link muted" bindtap="onResetQaOptions">恢复默认</text>
+              <text class="field-action-link" bindtap="onToggleQaManage">{{qaManageMode ? '完成' : '编辑常用'}}</text>
+            </view>
+          </view>
+          <view class="qa-chips">
+            <view wx:for="{{qaSymptoms}}" wx:key="name" class="qa-chip {{item.selected ? 'selected' : ''}}" data-sym="{{item.name}}" bindtap="onToggleQaSymptom">
+              <text>{{item.name}}</text>
+              <text wx:if="{{qaManageMode}}" class="chip-del" data-field="items" data-val="{{item.name}}" catchtap="onRemoveQaOption">×</text>
+            </view>
+            <view class="qa-chip qa-chip-add" data-field="items" bindtap="onStartAddQaOption">+ 自定义</view>
+          </view>
+          <view wx:if="{{qaAddingField === 'items'}}" class="inline-add-row">
+            <input class="field-input inline-add-input" value="{{qaNewOptionText}}" bindinput="onQaNewOptionInput" focus="{{qaAddingField === 'items'}}" confirm-type="done" bindconfirm="onConfirmAddQaOption" placeholder="输入新的常用症状，如：红屁股" />
+            <view class="inline-add-btn" bindtap="onConfirmAddQaOption">添加</view>
+            <view class="inline-cancel-btn" bindtap="onCancelAddQaOption">取消</view>
+          </view>
+        </view>
+        <view class="field">
+          <text class="field-lbl">体温（当前：{{qaNoTemp ? '不量体温' : qaTempStr}}）</text>
+          <view class="qa-chips">
+            <view wx:for="{{qaTempPresets}}" wx:key="*this" class="qa-chip {{(item === '不量体温' && qaNoTemp) || (!qaNoTemp && item === qaTempStr) ? 'selected' : ''}}" data-temp="{{item}}" bindtap="onSelectQaTemp">{{item}}</view>
+          </view>
+          <view class="temp-step-row">
+            <view class="step-btn" data-delta="-0.1" bindtap="onStepTemp">-0.1℃</view>
+            <text class="temp-readout">{{qaNoTemp ? '不量体温' : qaTempStr}}</text>
+            <view class="step-btn" data-delta="0.1" bindtap="onStepTemp">+0.1℃</view>
+          </view>
+        </view>
+      </block>
+
+      <block wx:else>
+        <view class="field">
+          <view class="field-lbl-row">
+            <text class="field-lbl">常用选项（{{qaMultiSelect ? '可多选' : '点选'}}）</text>
+            <view class="field-actions">
+              <text wx:if="{{qaManageMode && qaHasCustom}}" class="field-action-link muted" bindtap="onResetQaOptions">恢复默认</text>
+              <text class="field-action-link" bindtap="onToggleQaManage">{{qaManageMode ? '完成' : '编辑常用'}}</text>
+            </view>
+          </view>
+          <view class="qa-chips">
+            <view wx:for="{{qaItemOptions}}" wx:key="name" class="qa-chip {{item.selected ? 'selected' : ''}}" data-item="{{item.name}}" bindtap="onSelectQaItem">
+              <text>{{item.name}}</text>
+              <text wx:if="{{qaManageMode}}" class="chip-del" data-field="items" data-val="{{item.name}}" catchtap="onRemoveQaOption">×</text>
+            </view>
+            <view class="qa-chip qa-chip-add" data-field="items" bindtap="onStartAddQaOption">+ 自定义</view>
+          </view>
+          <view wx:if="{{qaAddingField === 'items'}}" class="inline-add-row">
+            <input class="field-input inline-add-input" value="{{qaNewOptionText}}" bindinput="onQaNewOptionInput" focus="{{qaAddingField === 'items'}}" confirm-type="done" bindconfirm="onConfirmAddQaOption" placeholder="输入新的常用选项，加入后点一下即可" />
+            <view class="inline-add-btn" bindtap="onConfirmAddQaOption">添加</view>
+            <view class="inline-cancel-btn" bindtap="onCancelAddQaOption">取消</view>
+          </view>
+        </view>
+        <view class="field">
+          <text class="field-lbl">{{qaItemLabel || '记录内容（表格“内容”列显示）'}}</text>
+          <input class="field-input" value="{{qaItem}}" bindinput="onQaItemInput" placeholder="{{qaItemPlaceholder || '可直接修改或补充说明'}}" />
+        </view>
+        <view class="field">
+          <view class="field-lbl-row">
+            <text class="field-lbl">{{qaAmountLabel || '用量 / 时长'}}</text>
+            <view class="field-actions">
+              <text wx:if="{{qaAmountCanSave}}" class="field-action-link" bindtap="onSaveCustomAmountAsPreset">+ 存为常用</text>
+            </view>
+          </view>
+          <view class="qa-chips">
+            <view wx:for="{{qaAmountOptions}}" wx:key="*this" class="qa-chip {{qaAmount === item ? 'selected' : ''}}" data-amt="{{item}}" bindtap="onSelectQaAmount">
+              <text>{{item}}</text>
+              <text wx:if="{{qaManageMode && !(qaIsSleep && item === '还在睡(计时)')}}" class="chip-del" data-field="amounts" data-val="{{item}}" catchtap="onRemoveQaOption">×</text>
+            </view>
+            <view class="qa-chip qa-chip-add" data-field="amounts" bindtap="onStartAddQaOption">+ 自定义</view>
+          </view>
+          <view wx:if="{{qaAddingField === 'amounts'}}" class="inline-add-row">
+            <input class="field-input inline-add-input" value="{{qaNewOptionText}}" bindinput="onQaNewOptionInput" focus="{{qaAddingField === 'amounts'}}" confirm-type="done" bindconfirm="onConfirmAddQaOption" placeholder="{{qaAmountPlaceholder || '输入新的常用数值'}}" />
+            <view class="inline-add-btn" bindtap="onConfirmAddQaOption">添加</view>
+            <view class="inline-cancel-btn" bindtap="onCancelAddQaOption">取消</view>
+          </view>
+          <view class="custom-amount-wrap">
+            <input class="field-input custom-amount-input" value="{{qaCustomAmount}}" bindinput="onQaCustomAmountInput" placeholder="{{qaAmountPlaceholder || '也可直接在这里自己填写'}}" />
+            <picker wx:if="{{qaIsSleep}}" mode="time" value="{{qaWakeTime || qaTime}}" bindchange="onQaWakeTimeChange">
+              <view class="wake-picker-btn">{{qaWakeTime ? '醒来 ' + qaWakeTime : '或选醒来时间'}}</view>
+            </picker>
+          </view>
+        </view>
+        <view wx:if="{{qaSupportNewFood}}" class="check-row" bindtap="onToggleQaNewFood">
+          <checkbox checked="{{qaNewFood}}" color="#FF7A59" />
+          <text>第一次吃的新食物（方便排查过敏/腹泻）</text>
+        </view>
+      </block>
+
+      <view wx:if="{{qaSupportPhotos}}" class="field">
+        <text class="field-lbl">附照片留证（大便/红疹，最多2张，可选）</text>
+        <view class="mini-photo-row">
+          <view wx:for="{{qaPhotos}}" wx:key="*this" class="mini-photo-item">
+            <image class="mini-photo-img" src="{{item}}" mode="aspectFill" data-src="{{item}}" data-list="{{qaPhotos}}" bindtap="onPreviewMiniPhoto" />
+            <view class="mini-photo-del" data-idx="{{index}}" catchtap="onRemoveQaPhoto">×</view>
+          </view>
+          <view wx:if="{{qaPhotos.length < 2}}" class="mini-photo-add" bindtap="onChooseQaPhotos">📷 拍/选照片</view>
+        </view>
+      </view>
+
+      <view class="field">
+        <text class="field-lbl">备注（可选）</text>
+        <input class="field-input" value="{{qaNote}}" bindinput="onQaNoteInput" placeholder="如需更细说明可写在这里" />
+      </view>
+
+      <view class="btn-primary" style="margin-top:16rpx;" bindtap="onConfirmQuickAdd">记入表格</view>
+    </view>
+  </view>
+
+  <!-- 弹窗：编辑/删除记录 -->
+  <view wx:if="{{showEdit}}" class="modal-mask" catchtap="onCloseEdit">
+    <view class="modal-sheet" catchtap="noop">
+      <view class="modal-head">
+        <text class="modal-title">编辑记录</text>
+        <text class="modal-close" bindtap="onCloseEdit">✕</text>
+      </view>
+      <view class="two-col">
+        <view class="field">
+          <text class="field-lbl">日期</text>
+          <picker mode="date" value="{{editForm.date}}" bindchange="onEditDateChange">
+            <view class="field-box">{{editForm.date}}</view>
+          </picker>
+        </view>
+        <view class="field">
+          <text class="field-lbl">类别</text>
+          <picker mode="selector" range="{{categoryOptions}}" range-key="label" value="{{editCatIndex}}" bindchange="onEditCatChange">
+            <view class="field-box">{{categoryOptions[editCatIndex].label}}</view>
+          </picker>
+        </view>
+      </view>
+      <view class="two-col">
+        <view class="field">
+          <text class="field-lbl">{{editForm.category === 'sleep' ? '入睡时间' : '时间'}}</text>
+          <picker mode="time" value="{{editForm.time || '08:00'}}" bindchange="onEditTimeChange">
+            <view class="field-box">{{editForm.time || '点击选择'}}</view>
+          </picker>
+        </view>
+        <view wx:if="{{editForm.category === 'sleep'}}" class="field">
+          <text class="field-lbl">醒来时间</text>
+          <picker mode="time" value="{{editForm.endTime || '09:00'}}" bindchange="onEditEndTimeChange">
+            <view class="field-box">{{editForm.endTime || '点击选择'}}</view>
+          </picker>
+        </view>
+      </view>
+      <view class="two-col">
+        <view class="field">
+          <text class="field-lbl">具体内容</text>
+          <input class="field-input" value="{{editForm.item}}" bindinput="onEditItemInput" />
+        </view>
+        <view class="field">
+          <text class="field-lbl">用量 / 时长 / 度数</text>
+          <input class="field-input" value="{{editForm.amount}}" bindinput="onEditAmountInput" />
+        </view>
+      </view>
+      <view wx:if="{{editForm.category === 'sleep'}}" class="check-row" bindtap="onToggleEditInProgress">
+        <checkbox checked="{{editForm.inProgress}}" color="#FF7A59" />
+        <text>宝宝目前还在睡</text>
+      </view>
+      <view wx:if="{{editForm.category === 'diet'}}" class="check-row" bindtap="onToggleEditNewFood">
+        <checkbox checked="{{editForm.isNewFood}}" color="#FF7A59" />
+        <text>首次尝试的新食物</text>
+      </view>
+      <view wx:if="{{editForm.category === 'diaper' || editForm.category === 'symptom'}}" class="field">
+        <text class="field-lbl">照片留证（最多2张）</text>
+        <view class="mini-photo-row">
+          <view wx:for="{{editForm.photos}}" wx:key="*this" class="mini-photo-item">
+            <image class="mini-photo-img" src="{{item}}" mode="aspectFill" data-src="{{item}}" data-list="{{editForm.photos}}" bindtap="onPreviewMiniPhoto" />
+            <view class="mini-photo-del" data-idx="{{index}}" catchtap="onRemoveEditPhoto">×</view>
+          </view>
+          <view wx:if="{{!editForm.photos || editForm.photos.length < 2}}" class="mini-photo-add" bindtap="onChooseEditPhotos">📷 拍/选照片</view>
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-lbl">备注 / 原话</text>
+        <input class="field-input" value="{{editForm.note}}" bindinput="onEditNoteInput" />
+      </view>
+      <view class="edit-footer-row" style="margin-top:16rpx;">
+        <view class="btn-danger" bindtap="onDeleteEditRecord">删除</view>
+        <view class="btn-secondary" bindtap="onDuplicateEditRecord">↻ 照此再记</view>
+        <view class="btn-primary" bindtap="onSaveEditRecord">保存更新</view>
+      </view>
+    </view>
+  </view>
+</view>

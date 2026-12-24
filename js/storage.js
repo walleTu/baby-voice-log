@@ -11,8 +11,10 @@
 
   const DEFAULT_SETTINGS = {
     babyName: '宝宝',
+    birthDate: '',
     requiredCategories: ['diet', 'water', 'sleep'],
     voicePromptEnabled: true,
+    customQuickOptions: {},
     cloudSync: {
       enabled: false,
       provider: 'memfire',
@@ -37,8 +39,8 @@
     return createMemoryStorage();
   }
 
-  function generateId() {
-    return `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  function generateId(prefix) {
+    return `${prefix || 'rec'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
   function loadState(customStorage) {
@@ -49,15 +51,24 @@
         return {
           version: 1,
           records: [],
-          settings: Object.assign({}, DEFAULT_SETTINGS)
+          diaries: [],
+          deletedRecords: {},
+          deletedDiaries: {},
+          settings: Object.assign({}, DEFAULT_SETTINGS, {
+            customQuickOptions: {},
+            cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync)
+          })
         };
       }
       const parsed = JSON.parse(raw);
       return {
         version: 1,
         records: Array.isArray(parsed.records) ? parsed.records : [],
+        diaries: Array.isArray(parsed.diaries) ? parsed.diaries : [],
         deletedRecords: parsed.deletedRecords && typeof parsed.deletedRecords === 'object' ? parsed.deletedRecords : {},
+        deletedDiaries: parsed.deletedDiaries && typeof parsed.deletedDiaries === 'object' ? parsed.deletedDiaries : {},
         settings: Object.assign({}, DEFAULT_SETTINGS, parsed.settings || {}, {
+          customQuickOptions: Object.assign({}, (parsed.settings && parsed.settings.customQuickOptions) || {}),
           cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync, (parsed.settings && parsed.settings.cloudSync) || {})
         })
       };
@@ -65,8 +76,11 @@
       return {
         version: 1,
         records: [],
+        diaries: [],
         deletedRecords: {},
+        deletedDiaries: {},
         settings: Object.assign({}, DEFAULT_SETTINGS, {
+          customQuickOptions: {},
           cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync)
         })
       };
@@ -78,8 +92,11 @@
     const payload = {
       version: 1,
       records: Array.isArray(state.records) ? state.records : [],
+      diaries: Array.isArray(state.diaries) ? state.diaries : [],
       deletedRecords: state.deletedRecords && typeof state.deletedRecords === 'object' ? state.deletedRecords : {},
+      deletedDiaries: state.deletedDiaries && typeof state.deletedDiaries === 'object' ? state.deletedDiaries : {},
       settings: Object.assign({}, DEFAULT_SETTINGS, state.settings || {}, {
+        customQuickOptions: Object.assign({}, (state.settings && state.settings.customQuickOptions) || {}),
         cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync, (state.settings && state.settings.cloudSync) || {})
       })
     };
@@ -103,6 +120,7 @@
       isNewFood: Boolean(rec.isNewFood),
       isVagueItem: Boolean(rec.isVagueItem),
       inProgress: Boolean(rec.inProgress),
+      photos: Array.isArray(rec.photos) ? rec.photos : [],
       note: rec.note || '',
       rawText: rec.rawText || '',
       createdAt: rec.createdAt || new Date().toISOString(),
@@ -138,6 +156,128 @@
       if (ta !== tb) return ta.localeCompare(tb);
       return (a.createdAt || '').localeCompare(b.createdAt || '');
     });
+  }
+
+  function normalizeDiary(d) {
+    const nowIso = new Date().toISOString();
+    const next = Object.assign({
+      id: (d && d.id) || generateId('diary'),
+      date: (d && d.date) || Parser.formatDateYMD(new Date()),
+      mood: (d && d.mood) || '开心',
+      title: (d && d.title) || '',
+      content: (d && d.content) || '',
+      photos: Array.isArray(d && d.photos) ? d.photos : [],
+      snapshotSummary: (d && d.snapshotSummary) || '',
+      createdAt: (d && d.createdAt) || nowIso,
+      updatedAt: (d && d.updatedAt) || (d && d.createdAt) || nowIso
+    }, d || {});
+    if (!next.id) next.id = generateId('diary');
+    return next;
+  }
+
+  function sortDiaries(diaries) {
+    return diaries.slice().sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '');
+    });
+  }
+
+  function saveDiary(diaryInput, customStorage) {
+    const state = loadState(customStorage);
+    const nowIso = new Date().toISOString();
+    const targetId = diaryInput.id || generateId('diary');
+    const existing = (state.diaries || []).find((d) => d.id === targetId);
+    const norm = normalizeDiary(Object.assign({}, existing || {}, diaryInput, {
+      id: targetId,
+      createdAt: (existing && existing.createdAt) || diaryInput.createdAt || nowIso,
+      updatedAt: nowIso
+    }));
+    const others = (state.diaries || []).filter((d) => d.id !== targetId);
+    state.diaries = sortDiaries([norm].concat(others));
+    saveState(state, customStorage);
+    return { state, diary: norm };
+  }
+
+  function deleteDiary(diaryId, customStorage) {
+    const state = loadState(customStorage);
+    state.diaries = (state.diaries || []).filter((d) => d.id !== diaryId);
+    if (!state.deletedDiaries || typeof state.deletedDiaries !== 'object') state.deletedDiaries = {};
+    state.deletedDiaries[diaryId] = new Date().toISOString();
+    saveState(state, customStorage);
+    return state;
+  }
+
+  function mergeUniqueOptionList(defaults, added, removed) {
+    const removedSet = new Set(Array.isArray(removed) ? removed : []);
+    const out = [];
+    const seen = new Set();
+    (Array.isArray(defaults) ? defaults : []).concat(Array.isArray(added) ? added : []).forEach((item) => {
+      const clean = String(item || '').trim();
+      if (!clean || removedSet.has(clean) || seen.has(clean)) return;
+      seen.add(clean);
+      out.push(clean);
+    });
+    return out;
+  }
+
+  function getQuickOptionLists(mode, defaultItems, defaultAmounts, customStorage) {
+    const state = loadState(customStorage);
+    const allCustom = (state.settings && state.settings.customQuickOptions) || {};
+    const entry = allCustom[mode] || {};
+    const items = mergeUniqueOptionList(defaultItems, entry.addedItems, entry.removedItems);
+    let amounts = mergeUniqueOptionList(defaultAmounts, entry.addedAmounts, entry.removedAmounts);
+    if (mode === 'sleep' && (defaultAmounts || []).includes('还在睡(计时)') && !amounts.includes('还在睡(计时)')) {
+      amounts = ['还在睡(计时)'].concat(amounts);
+    }
+    return { items, amounts, hasCustom: Boolean(allCustom[mode]) };
+  }
+
+  function addQuickOption(mode, field, value, customStorage) {
+    const clean = String(value || '').trim();
+    if (!mode || !clean) return;
+    const isAmount = field === 'amounts';
+    const addKey = isAmount ? 'addedAmounts' : 'addedItems';
+    const remKey = isAmount ? 'removedAmounts' : 'removedItems';
+    const state = loadState(customStorage);
+    const allCustom = Object.assign({}, (state.settings && state.settings.customQuickOptions) || {});
+    const prev = Object.assign({ addedItems: [], removedItems: [], addedAmounts: [], removedAmounts: [] }, allCustom[mode] || {});
+    prev[remKey] = (prev[remKey] || []).filter((x) => x !== clean);
+    if (!(prev[addKey] || []).includes(clean)) {
+      prev[addKey] = (prev[addKey] || []).concat([clean]);
+    }
+    allCustom[mode] = prev;
+    state.settings.customQuickOptions = allCustom;
+    saveState(state, customStorage);
+    return state;
+  }
+
+  function removeQuickOption(mode, field, value, customStorage) {
+    const clean = String(value || '').trim();
+    if (!mode || !clean) return;
+    if (mode === 'sleep' && field === 'amounts' && clean === '还在睡(计时)') return;
+    const isAmount = field === 'amounts';
+    const addKey = isAmount ? 'addedAmounts' : 'addedItems';
+    const remKey = isAmount ? 'removedAmounts' : 'removedItems';
+    const state = loadState(customStorage);
+    const allCustom = Object.assign({}, (state.settings && state.settings.customQuickOptions) || {});
+    const prev = Object.assign({ addedItems: [], removedItems: [], addedAmounts: [], removedAmounts: [] }, allCustom[mode] || {});
+    prev[addKey] = (prev[addKey] || []).filter((x) => x !== clean);
+    if (!(prev[remKey] || []).includes(clean)) {
+      prev[remKey] = (prev[remKey] || []).concat([clean]);
+    }
+    allCustom[mode] = prev;
+    state.settings.customQuickOptions = allCustom;
+    saveState(state, customStorage);
+    return state;
+  }
+
+  function resetQuickOptions(mode, customStorage) {
+    const state = loadState(customStorage);
+    const allCustom = Object.assign({}, (state.settings && state.settings.customQuickOptions) || {});
+    delete allCustom[mode];
+    state.settings.customQuickOptions = allCustom;
+    saveState(state, customStorage);
+    return state;
   }
 
   function addRecords(newRecords, customStorage) {
@@ -437,6 +577,37 @@
       if (medKey) lastMedMap[medKey] = m;
     }
 
+    const tempSeries = windowRecords
+      .filter((r) => r.category === 'symptom' && r.temperature !== null && !Number.isNaN(Number(r.temperature)))
+      .map((r) => {
+        const t = Number(Number(r.temperature).toFixed(1));
+        const clamped = Math.min(40.5, Math.max(36.0, t));
+        const barPct = Math.round(24 + ((clamped - 36.0) / 4.5) * 76);
+        return {
+          id: r.id,
+          shortDate: r.date.slice(5),
+          time: r.time || '--:--',
+          temp: t,
+          tempStr: `${t.toFixed(1)}℃`,
+          barPct,
+          level: t >= 38.5 ? 'high' : (t >= 37.3 ? 'warn' : 'normal')
+        };
+      });
+
+    let tempTrendText = '';
+    if (tempSeries.length >= 2) {
+      const prev = tempSeries[tempSeries.length - 2].temp;
+      const curr = tempSeries[tempSeries.length - 1].temp;
+      const diff = Number((curr - prev).toFixed(1));
+      if (curr < 37.3) tempTrendText = '已降至正常 ✓';
+      else if (diff <= -0.2) tempTrendText = `较上次降 ${Math.abs(diff)}℃ ↓`;
+      else if (diff >= 0.2) tempTrendText = `较上次升 ${diff}℃ ↑`;
+      else tempTrendText = '体温基本持平';
+    } else if (tempSeries.length === 1) {
+      const curr = tempSeries[0].temp;
+      tempTrendText = curr >= 38.5 ? '高热观察中' : (curr >= 37.3 ? '低热观察中' : '体温正常');
+    }
+
     // 关键时间线（症状、用药、异常大便、夜醒、新食物、户外）
     const timelineEvents = windowRecords.filter((r) =>
       ['symptom', 'medicine', 'nightWake', 'outdoor'].includes(r.category) ||
@@ -456,7 +627,87 @@
       outdoors,
       abnormalDiapers,
       nightWakes,
+      tempSeries,
+      tempTrendText,
       timelineEvents
+    };
+  }
+
+  function formatElapsedShort(diffMins) {
+    if (diffMins < 1) return '刚刚';
+    const h = Math.floor(diffMins / 60);
+    const m = diffMins % 60;
+    if (h >= 24) {
+      const d = Math.floor(h / 24);
+      const rh = h % 24;
+      return rh > 0 ? `${d}天${rh}小时` : `${d}天`;
+    }
+    if (h > 0 && m > 0) return `${h}小时${m}分`;
+    if (h > 0) return `${h}小时`;
+    return `${m}分钟`;
+  }
+
+  function buildHandoverTimers(records, nowDate) {
+    const now = nowDate instanceof Date ? nowDate : new Date();
+    const nowMs = now.getTime();
+    const todayYMD = Parser.formatDateYMD(now);
+    const minYMD = Parser.addDaysYMD(todayYMD, -2);
+    const recent = (Array.isArray(records) ? records : [])
+      .filter((r) => r.date && r.date >= minYMD && r.date <= todayYMD && r.time)
+      .map((r) => ({ rec: r, ms: toRecordDateTimeMs(r) }))
+      .filter((x) => x.ms > 0 && x.ms <= nowMs + 60000)
+      .sort((a, b) => b.ms - a.ms);
+
+    const items = [];
+    const lastMilk = recent.find((x) => x.rec.category === 'diet' && /(奶|乳)/.test(x.rec.item || ''));
+    if (lastMilk) {
+      const mins = Math.max(0, Math.round((nowMs - lastMilk.ms) / 60000));
+      items.push({ key: 'milk', label: `🍼 距上顿奶 ${formatElapsedShort(mins)}` });
+    }
+
+    const sleepList = recent.filter((x) => x.rec.category === 'sleep');
+    const activeSleep = sleepList.find((x) => x.rec.inProgress);
+    if (activeSleep) {
+      const mins = Math.max(0, Math.round((nowMs - activeSleep.ms) / 60000));
+      items.push({ key: 'sleep', label: `😴 已睡 ${formatElapsedShort(mins)}` });
+    } else if (sleepList[0]) {
+      const s = sleepList[0].rec;
+      let wakeMs = sleepList[0].ms;
+      if (s.endTime) {
+        let endMs = new Date(`${s.date}T${s.endTime}:00`).getTime();
+        if (endMs < sleepList[0].ms) endMs += 86400000;
+        wakeMs = endMs;
+      } else if (s.durationMinutes > 0) {
+        wakeMs = sleepList[0].ms + s.durationMinutes * 60000;
+      }
+      if (wakeMs <= nowMs + 60000) {
+        const mins = Math.max(0, Math.round((nowMs - wakeMs) / 60000));
+        items.push({ key: 'awake', label: `☀️ 已醒 ${formatElapsedShort(mins)}` });
+      }
+    }
+
+    const lastPoop = recent.find((x) => x.rec.category === 'diaper' && /便/.test(x.rec.item || '') && !/^小便$/.test((x.rec.item || '').trim()));
+    if (lastPoop) {
+      const mins = Math.max(0, Math.round((nowMs - lastPoop.ms) / 60000));
+      items.push({ key: 'poop', label: `💩 距上次大便 ${formatElapsedShort(mins)}` });
+    }
+    return items;
+  }
+
+  function getLastRepeatableRecord(records) {
+    const list = sortChronologicalAsc(Array.isArray(records) ? records : []).reverse();
+    const target = list.find((r) =>
+      (r.category === 'diet' || r.category === 'water' || r.category === 'diaper' || r.category === 'medicine') &&
+      r.item
+    );
+    if (!target) return null;
+    const catShort = target.category === 'water'
+      ? '水'
+      : (target.category === 'diaper' ? '拉撒' : (target.category === 'medicine' ? '药' : ''));
+    const shortText = `${target.item}${target.amount ? ' ' + target.amount : ''}`;
+    return {
+      record: target,
+      shortLabel: `${catShort ? catShort + ':' : ''}${shortText.slice(0, 12)}`
     };
   }
 
@@ -605,8 +856,11 @@
     return JSON.stringify({
       exportedAt: new Date().toISOString(),
       app: 'baby-daily-voice-log',
-      version: 1,
+      version: 2,
       records: state.records,
+      diaries: state.diaries || [],
+      deletedRecords: state.deletedRecords || {},
+      deletedDiaries: state.deletedDiaries || {},
       settings: state.settings
     }, null, 2);
   }
@@ -617,10 +871,13 @@
       throw new Error('备份文件格式不正确');
     }
     const normalized = sortRecords(parsed.records.map((r) => normalizeRecord(r)));
+    const normalizedDiaries = sortDiaries((Array.isArray(parsed.diaries) ? parsed.diaries : []).map((d) => normalizeDiary(d)));
     const nextState = {
       version: 1,
       records: normalized,
+      diaries: normalizedDiaries,
       deletedRecords: parsed.deletedRecords && typeof parsed.deletedRecords === 'object' ? parsed.deletedRecords : {},
+      deletedDiaries: parsed.deletedDiaries && typeof parsed.deletedDiaries === 'object' ? parsed.deletedDiaries : {},
       settings: Object.assign({}, DEFAULT_SETTINGS, parsed.settings || {})
     };
     saveState(nextState, customStorage);
@@ -698,12 +955,61 @@
     return { state, addedCount, updatedCount, deletedCount };
   }
 
+  function mergeDiaries(incomingDiaries, incomingDeletedMap, customStorage) {
+    const state = loadState(customStorage);
+    const localMap = {};
+    (state.diaries || []).forEach((d) => {
+      const norm = normalizeDiary(d);
+      localMap[norm.id] = norm;
+    });
+    const deletedMap = Object.assign({}, state.deletedDiaries || {});
+    if (incomingDeletedMap && typeof incomingDeletedMap === 'object') {
+      Object.keys(incomingDeletedMap).forEach((id) => {
+        const incDelAt = incomingDeletedMap[id];
+        if (!deletedMap[id] || String(incDelAt) > String(deletedMap[id])) {
+          deletedMap[id] = incDelAt;
+        }
+      });
+    }
+    let diaryAdded = 0;
+    let diaryUpdated = 0;
+    (incomingDiaries || []).forEach((rawD) => {
+      const inc = normalizeDiary(rawD);
+      const delAt = deletedMap[inc.id];
+      if (delAt && String(delAt) >= String(inc.updatedAt || inc.createdAt || '')) return;
+      const existing = localMap[inc.id];
+      if (existing) {
+        const incT = String(inc.updatedAt || inc.createdAt || '');
+        const locT = String(existing.updatedAt || existing.createdAt || '');
+        if (incT > locT) {
+          localMap[inc.id] = inc;
+          diaryUpdated += 1;
+        }
+      } else {
+        localMap[inc.id] = inc;
+        diaryAdded += 1;
+      }
+    });
+    Object.keys(deletedMap).forEach((id) => {
+      const existing = localMap[id];
+      if (existing && String(deletedMap[id]) >= String(existing.updatedAt || existing.createdAt || '')) {
+        delete localMap[id];
+      }
+    });
+    state.diaries = sortDiaries(Object.values(localMap));
+    state.deletedDiaries = deletedMap;
+    saveState(state, customStorage);
+    return { state, diaryAdded, diaryUpdated };
+  }
+
   function importMergeBackupJSON(jsonString, customStorage) {
     const parsed = JSON.parse(jsonString);
     if (!parsed || !Array.isArray(parsed.records)) {
       throw new Error('同步文件格式不正确');
     }
-    return mergeRecords(parsed.records, parsed.deletedRecords || {}, customStorage);
+    const recRes = mergeRecords(parsed.records, parsed.deletedRecords || {}, customStorage);
+    const diaryRes = mergeDiaries(parsed.diaries || [], parsed.deletedDiaries || {}, customStorage);
+    return Object.assign({}, recRes, { diaryAdded: diaryRes.diaryAdded, diaryUpdated: diaryRes.diaryUpdated });
   }
 
   function utf8ToBase64(str) {
@@ -721,24 +1027,40 @@
   function exportSyncCode(customStorage) {
     const state = loadState(customStorage);
     const payload = {
-      v: 1,
-      records: state.records,
-      deletedRecords: state.deletedRecords || {}
+      v: 2,
+      records: state.records.map((r) => {
+        if (!r.photos || r.photos.length === 0) return r;
+        const copy = Object.assign({}, r);
+        delete copy.photos; // 口令保持轻量，大图通过备份文件传
+        return copy;
+      }),
+      diaries: (state.diaries || []).map((d) => {
+        const copy = Object.assign({}, d);
+        delete copy.photos;
+        return copy;
+      }),
+      deletedRecords: state.deletedRecords || {},
+      deletedDiaries: state.deletedDiaries || {}
     };
-    return 'BABY_SYNC_V1:' + utf8ToBase64(JSON.stringify(payload));
+    return 'BABY_SYNC_V2:' + utf8ToBase64(JSON.stringify(payload));
   }
 
   function importMergeSyncCode(codeText, customStorage) {
     const trimmed = String(codeText || '').trim();
-    if (!trimmed.startsWith('BABY_SYNC_V1:')) {
+    const prefix = trimmed.startsWith('BABY_SYNC_V2:')
+      ? 'BABY_SYNC_V2:'
+      : (trimmed.startsWith('BABY_SYNC_V1:') ? 'BABY_SYNC_V1:' : '');
+    if (!prefix) {
       throw new Error('同步口令格式不对，请完整复制对方发来的口令');
     }
-    const rawJson = base64ToUtf8(trimmed.slice('BABY_SYNC_V1:'.length));
+    const rawJson = base64ToUtf8(trimmed.slice(prefix.length));
     const parsed = JSON.parse(rawJson);
     if (!parsed || !Array.isArray(parsed.records)) {
       throw new Error('同步口令内容已损坏');
     }
-    return mergeRecords(parsed.records, parsed.deletedRecords || {}, customStorage);
+    const recRes = mergeRecords(parsed.records, parsed.deletedRecords || {}, customStorage);
+    const diaryRes = mergeDiaries(parsed.diaries || [], parsed.deletedDiaries || {}, customStorage);
+    return Object.assign({}, recRes, { diaryAdded: diaryRes.diaryAdded, diaryUpdated: diaryRes.diaryUpdated });
   }
 
   function getSampleRecords(dateYMD) {
@@ -772,11 +1094,19 @@
     addRecords,
     updateRecord,
     deleteRecord,
+    saveDiary,
+    deleteDiary,
     updateSettings,
+    getQuickOptionLists,
+    addQuickOption,
+    removeQuickOption,
+    resetQuickOptions,
     summarizeDay,
     summarizeAllDays,
     buildComparisonReport,
     buildSymptomTrace,
+    buildHandoverTimers,
+    getLastRepeatableRecord,
     buildDoctorSummaryText,
     formatRecordTimeDisplay,
     formatRecordStatusDisplay,
@@ -787,6 +1117,7 @@
     importBackupJSON,
     importMergeBackupJSON,
     mergeRecords,
+    mergeDiaries,
     exportSyncCode,
     importMergeSyncCode,
     getSampleRecords

@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
 </head>
 <body>
   <div class="app-shell">
@@ -43,6 +43,9 @@
         </label>
         <button id="btnNextDay" class="date-nav-btn" type="button" aria-label="后一天">后一天 ›</button>
       </section>
+
+      <!-- 单行交接倒计时（有数据时展示） -->
+      <section id="handoverStrip" class="handover-strip hidden" aria-label="带娃交接倒计时"></section>
 
       <!-- 正在睡觉实时横幅 -->
       <section id="activeSleepBanner" class="active-sleep-banner hidden" aria-live="polite">
@@ -110,11 +113,15 @@
             <span class="dot dot-symptom"></span>
             <span class="summary-title">症状/用药</span>
             <span id="badgeSymptom" class="summary-status"></span>
+            <span id="btnCardQuickMed" class="card-med-pill" title="快速记吃药">+吃药</span>
           </div>
           <div id="valSymptom" class="summary-value">无异常</div>
-          <div id="subSymptom" class="summary-sub">点此记体温/吃药</div>
+          <div id="subSymptom" class="summary-sub">体温点卡片 · 吃药点右上</div>
         </button>
       </section>
+
+      <!-- 2排快捷记一笔栏（不占底部固定区） -->
+      <section id="quickAddStrip" class="qa-inline-bar" aria-label="快捷添加"></section>
 
       <!-- 实时追问补充卡片（缺字段时高亮出现） -->
       <section id="supplementCard" class="supplement-card hidden" aria-live="polite">
@@ -143,6 +150,7 @@
             <button id="tabDaily" class="tab-btn active" type="button" role="tab" aria-selected="true">今日明细</button>
             <button id="tabOverview" class="tab-btn" type="button" role="tab" aria-selected="false">多日对比</button>
             <button id="tabTrace" class="tab-btn" type="button" role="tab" aria-selected="false">溯源与就医</button>
+            <button id="tabDiary" class="tab-btn" type="button" role="tab" aria-selected="false">宝宝日记</button>
           </div>
           <div class="table-actions">
             <button id="btnSpeakSummary" class="mini-btn" type="button">🔊 播报</button>
@@ -218,6 +226,14 @@
 
           <div id="traceAlertsBox" class="trace-alerts hidden"></div>
 
+          <div id="tempTrendBlock" class="trace-block hidden">
+            <div class="temp-trend-head">
+              <h3 class="trace-subtitle">🌡️ 近48小时体温走势</h3>
+              <span id="tempTrendBadge" class="temp-trend-badge"></span>
+            </div>
+            <div id="tempTrendBars" class="temp-trend-bars"></div>
+          </div>
+
           <div class="trace-block">
             <h3 class="trace-subtitle">今日 vs 平时均值对比</h3>
             <div id="baselineGrid" class="baseline-grid"></div>
@@ -233,30 +249,51 @@
             <div id="traceTimeline" class="trace-timeline"></div>
           </div>
         </div>
+
+        <!-- Tab 4：宝宝日记本 -->
+        <div id="panelDiary" class="diary-panel hidden">
+          <div class="diary-form-box">
+            <div class="diary-form-head">
+              <div class="diary-date-age">
+                <input type="date" id="diaryDateInput" class="diary-date-ipt" />
+                <span id="diaryAgeBadge" class="diary-age-badge hidden"></span>
+              </div>
+              <button id="btnCancelDiaryEdit" class="text-btn hidden" type="button">取消编辑</button>
+            </div>
+            <div class="diary-mood-row" id="diaryMoodRow"></div>
+            <input type="text" id="diaryTitleInput" class="diary-title-ipt" placeholder="日记标题 / 今日亮点（可选，如：自己扶着站起来了）" />
+            <textarea id="diaryContentInput" class="diary-content-area" rows="4" placeholder="写下宝宝今天的可爱瞬间、成长变化、护理心得（也可用键盘小话筒语音口述）..."></textarea>
+            <div class="diary-photo-section">
+              <div id="diaryFormPhotos" class="mini-photo-row"></div>
+              <label class="mini-photo-add">
+                📷 选今日照片（最多6张，本地保存）
+                <input type="file" id="diaryPhotoInput" accept="image/*" multiple hidden />
+              </label>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="diaryAttachSnap" checked />
+              <span>日记底部附上今日吃喝拉撒睡概况：<small id="diarySnapPreview" style="color:#84726A"></small></span>
+            </label>
+            <button id="btnSaveDiary" class="primary-btn full-width" type="button">保存这篇日记</button>
+          </div>
+          <div class="diary-search-wrap">
+            <input type="text" id="diarySearchInput" class="diary-search-ipt" placeholder="🔍 搜索日记标题、内容或心情..." />
+          </div>
+          <div id="diaryTimelineList" class="diary-list"></div>
+        </div>
       </section>
     </main>
 
-    <!-- 底部快捷标签与输入区 -->
+    <!-- 底部精简输入区 -->
     <footer class="voice-dock">
-      <div class="quick-add-strip" id="quickAddStrip" aria-label="快捷添加">
-        <button class="quick-add-pill" type="button" data-open-quick="milk">🍼 喝奶</button>
-        <button class="quick-add-pill" type="button" data-open-quick="meal">🍚 吃饭</button>
-        <button class="quick-add-pill" type="button" data-open-quick="water">💧 喝水</button>
-        <button class="quick-add-pill" type="button" data-open-quick="sleep">😴 睡觉</button>
-        <button class="quick-add-pill" type="button" data-open-quick="nightWake">🌙 夜醒</button>
-        <button class="quick-add-pill" type="button" data-open-quick="diaper">💩 拉撒</button>
-        <button class="quick-add-pill" type="button" data-open-quick="outdoor">🌳 户外</button>
-        <button class="quick-add-pill alert-pill" type="button" data-open-quick="symptom">🤒 体温/症状</button>
-        <button class="quick-add-pill med-pill" type="button" data-open-quick="medicine">💊 吃药</button>
-      </div>
       <div class="input-row">
         <textarea
           id="utteranceInput"
           rows="1"
-          placeholder="点上方快捷记，或用键盘语音输入..."
+          placeholder="用键盘小话筒说话，或打字记一笔..."
           aria-label="语音或文字输入内容"
         ></textarea>
-        <button id="btnSendText" class="send-btn" type="button">生成表格</button>
+        <button id="btnSendText" class="send-btn" type="button">生成</button>
       </div>
     </footer>
   </div>
@@ -275,10 +312,13 @@
             <input type="date" id="qaDate" />
           </label>
           <label>
-            <span>时间</span>
+            <span id="qaTimeLabel">时间</span>
             <input type="time" id="qaTime" />
           </label>
         </div>
+
+        <div id="qaModeSwitchBar" class="diet-switch-bar hidden"></div>
+        <div id="qaRepeatBar" class="qa-repeat-bar hidden"></div>
 
         <div id="qaDynamicBody" class="qa-dynamic-body"></div>
 
@@ -346,12 +386,21 @@
           <input type="checkbox" id="editNewFood" />
           <span>首次尝试的新食物（方便排查过敏/腹泻）</span>
         </label>
+        <div id="editPhotosWrap" class="form-row hidden">
+          <span>照片留证（最多2张）</span>
+          <div class="mini-photo-row" id="editPhotosList"></div>
+          <label class="mini-photo-add">
+            📷 拍/选照片
+            <input type="file" id="editPhotoInput" accept="image/*" multiple hidden />
+          </label>
+        </div>
         <label class="form-row">
           <span>备注 / 原话</span>
           <input type="text" id="editNote" placeholder="可选备注（如精神状态、医生叮嘱等）" />
         </label>
-        <div class="modal-actions">
+        <div class="modal-actions edit-three-actions">
           <button id="btnDeleteRecord" class="danger-btn" type="button">删除</button>
+          <button id="btnDuplicateRecord" class="secondary-btn" type="button">↻ 照此再记</button>
           <button class="primary-btn" type="submit">保存更新</button>
         </div>
       </form>
@@ -366,10 +415,16 @@
         <button id="btnCloseSettings" class="icon-btn" type="button" aria-label="关闭">✕</button>
       </div>
       <div class="modal-form">
-        <label class="form-row">
-          <span>宝宝昵称</span>
-          <input type="text" id="settingBabyName" placeholder="宝宝" />
-        </label>
+        <div class="form-row two-col">
+          <label>
+            <span>宝宝昵称</span>
+            <input type="text" id="settingBabyName" placeholder="宝宝" />
+          </label>
+          <label>
+            <span>出生日期（算月龄用）</span>
+            <input type="date" id="settingBirthDate" />
+          </label>
+        </div>
         <div class="form-row">
           <span>每天必记项目（缺失时提醒补充）</span>
           <div class="check-group">
@@ -514,10 +569,10 @@
   <!-- 轻提示 Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/parser.js?v=9"></script>
-  <script src="./js/storage.js?v=9"></script>
-  <script src="./js/sync.js?v=9"></script>
-  <script src="./js/speech.js?v=9"></script>
-  <script src="./js/app.js?v=9"></script>
+  <script src="./js/parser.js?v=10"></script>
+  <script src="./js/storage.js?v=10"></script>
+  <script src="./js/sync.js?v=10"></script>
+  <script src="./js/speech.js?v=10"></script>
+  <script src="./js/app.js?v=10"></script>
 </body>
 </html>

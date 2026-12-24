@@ -1,0 +1,117 @@
+<view class="page-wrap">
+  <view class="sub-tabs">
+    <view class="s-tab {{subTab === 'trace' ? 'active' : ''}}" data-tab="trace" bindtap="onSwitchTab">🩺 症状溯源与对比</view>
+    <view class="s-tab {{subTab === 'days' ? 'active' : ''}}" data-tab="days" bindtap="onSwitchTab">📊 多日横向总表</view>
+  </view>
+
+  <!-- 症状溯源与就医依据 -->
+  <block wx:if="{{subTab === 'trace'}}">
+    <view class="card">
+      <view class="trace-top">
+        <picker mode="date" value="{{selectedDate}}" bindchange="onDateChange">
+          <view class="date-pill">📅 {{selectedDate}}（含前48小时）</view>
+        </picker>
+        <view class="btn-primary copy-doc-btn" bindtap="onCopyDoctorReport">🩺 复制就医摘要</view>
+      </view>
+
+      <!-- 异常提示 -->
+      <view wx:if="{{alerts.length > 0}}" class="alerts-wrap">
+        <view wx:for="{{alerts}}" wx:key="text" class="alert-box {{item.level}}">{{item.text}}</view>
+      </view>
+
+      <!-- 今日 vs 平时对比 -->
+      <view class="blk-title">今日 vs 平时均值对比</view>
+      <view class="base-grid">
+        <view wx:for="{{baselineCards}}" wx:key="label" class="base-card">
+          <view class="base-lbl">{{item.label}}</view>
+          <view class="base-today">{{item.today}}</view>
+          <view class="base-cmp">{{item.compare}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 近48小时体温走势（有体温记录时显示） -->
+    <view wx:if="{{tempSeries.length > 0}}" class="card">
+      <view class="temp-head">
+        <text class="blk-title" style="margin-bottom:0;">🌡️ 近48小时体温走势</text>
+        <text class="temp-trend-badge">{{tempTrendText}}</text>
+      </view>
+      <scroll-view scroll-x class="temp-scroll" enable-flex>
+        <view class="temp-bars">
+          <view wx:for="{{tempSeries}}" wx:key="id" class="temp-col">
+            <text class="temp-val {{item.level}}">{{item.tempStr}}</text>
+            <view class="temp-bar-track">
+              <view class="temp-bar-fill {{item.level}}" style="height: {{item.barPct}}%;"></view>
+            </view>
+            <text class="temp-time">{{item.time}}</text>
+            <text class="temp-date">{{item.shortDate}}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- 用药间隔核对 -->
+    <view wx:if="{{medIntervals.length > 0}}" class="card">
+      <view class="blk-title">💊 用药时间间隔核对</view>
+      <view wx:for="{{medIntervals}}" wx:key="currTime" class="med-row">
+        <text class="med-name">{{item.medicine}}</text>
+        <text class="med-time">{{item.prevTime}} → {{item.currTime}}（间隔 {{item.intervalText}}）</text>
+      </view>
+    </view>
+
+    <!-- 48小时溯源时间线 -->
+    <view class="card">
+      <view class="blk-title">⏳ 近48小时溯源时间线（症状 · 用药 · 异常 · 新食物 · 户外）</view>
+      <view wx:if="{{timelineEvents.length === 0}}" class="empty-txt">近48小时暂无症状、用药、夜醒、户外或新食物记录。</view>
+      <view wx:else class="timeline">
+        <view wx:for="{{timelineEvents}}" wx:key="id" class="tl-item">
+          <view class="tl-dot {{item.category === 'symptom' ? 'dot-sym' : (item.category === 'medicine' ? 'dot-med' : '')}}"></view>
+          <view class="tl-body">
+            <view class="tl-meta">
+              <text>{{item.shortDate}} {{item.timeDisplay}}</text>
+              <text class="cat-badge {{item.badgeClass}}">{{item.categoryLabel}}</text>
+            </view>
+            <view class="tl-main">
+              <text>{{item.item || ''}} {{item.amount || ''}}</text>
+              <text wx:if="{{item.isNewFood}}" class="new-food-tag">新尝试食物</text>
+            </view>
+            <view wx:if="{{item.photos && item.photos.length > 0}}" class="tl-photos">
+              <image wx:for="{{item.photos}}" wx:for-item="img" wx:key="*this" class="tl-photo-img" src="{{img}}" mode="aspectFill" data-src="{{img}}" data-list="{{item.photos}}" bindtap="onPreviewTracePhoto" />
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 多日横向总表 -->
+  <block wx:else>
+    <view class="card" style="padding: 18rpx 12rpx;">
+      <view wx:if="{{daySummaries.length === 0}}" class="empty-txt">暂无多日记录，记录后这里会按天自动汇总对比。</view>
+      <scroll-view wx:else scroll-x class="ov-scroll">
+        <view class="ov-table">
+          <view class="ov-tr ov-th">
+            <text class="ov-td c-date">日期</text>
+            <text class="ov-td c-md">饮食</text>
+            <text class="ov-td c-sm">喝水</text>
+            <text class="ov-td c-md">睡觉/夜醒</text>
+            <text class="ov-td c-md">拉撒</text>
+            <text class="ov-td c-sm">户外</text>
+            <text class="ov-td c-sm">症状/体温</text>
+            <text class="ov-td c-md">用药</text>
+          </view>
+          <view wx:for="{{daySummaries}}" wx:key="date" class="ov-tr" data-date="{{item.date}}" bindtap="onJumpToDate">
+            <text class="ov-td c-date bold">{{item.date}}</text>
+            <text class="ov-td c-md">{{item.dietSummaryText}}</text>
+            <text class="ov-td c-sm">{{item.waterSummaryText}}</text>
+            <text class="ov-td c-md">{{item.sleepSummaryText}} / 醒{{item.nightWakeSummaryText}}</text>
+            <text class="ov-td c-md">{{item.diaperSummaryText}}</text>
+            <text class="ov-td c-sm">{{item.outdoorSummaryText}}</text>
+            <text class="ov-td c-sm {{item.maxTemp >= 37.3 ? 'fever' : ''}}">{{item.symptomSummaryText}}</text>
+            <text class="ov-td c-md">{{item.medicineJoinText}}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </block>
+</view>

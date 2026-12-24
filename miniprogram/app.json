@@ -1,0 +1,56 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/diary/diary",
+    "pages/trace/trace",
+    "pages/sync/sync"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#FFF9F5",
+    "navigationBarTitleText": "宝宝日记",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FFF9F5",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#84726A",
+    "selectedColor": "#FF7A59",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "今日记录",
+        "iconPath": "assets/tab-log.png",
+        "selectedIconPath": "assets/tab-log-active.png"
+      },
+      {
+        "pagePath": "pages/diary/diary",
+        "text": "宝宝日记",
+        "iconPath": "assets/tab-diary.png",
+        "selectedIconPath": "assets/tab-diary-active.png"
+      },
+      {
+        "pagePath": "pages/trace/trace",
+        "text": "对比溯源",
+        "iconPath": "assets/tab-trace.png",
+        "selectedIconPath": "assets/tab-trace-active.png"
+      },
+      {
+        "pagePath": "pages/sync/sync",
+        "text": "同步设置",
+        "iconPath": "assets/tab-sync.png",
+        "selectedIconPath": "assets/tab-sync-active.png"
+      }
+    ]
+  },
+  "plugins": {
+    "WechatSI": {
+      "version": "0.3.6",
+      "provider": "wx069ba97219f66d99"
+    }
+  },
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json"
+}
