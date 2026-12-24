@@ -130,11 +130,25 @@ async function runCloudTests() {
     };
   }
 
+  const cloudFiles = {};
+  let fileSeq = 0;
   const mockWx = {
+    getFileSystemManager: () => ({
+      saveFileSync: (tmp) => `saved://${String(tmp).replace(/^.*:\/\//, '')}`
+    }),
     cloud: {
       database: () => ({
         collection: (name) => makeCollection(name)
-      })
+      }),
+      uploadFile: async ({ cloudPath, filePath }) => {
+        fileSeq += 1;
+        const fid = `cloud://demo-env/${cloudPath}_${fileSeq}`;
+        cloudFiles[fid] = filePath;
+        return { fileID: fid };
+      },
+      downloadFile: async ({ fileID }) => {
+        return { tempFilePath: `tmp://dl_${fileID.split('/').pop()}` };
+      }
     }
   };
 
@@ -145,24 +159,40 @@ async function runCloudTests() {
   const momStore = createMockStorage();
   const dadStore = createMockStorage();
   Storage.addRecords([Object.assign({}, Parser.parseUtterance('早上8点喝奶150ml', { now: NOW }).records[0], { id: 'c_m1' })], momStore);
-  Storage.saveDiary({ id: 'cd_m1', date: '2026-12-23', mood: '开心', title: '早起开心', content: '笑嘻嘻' }, momStore);
+  Storage.addRecords([{ id: 'c_m2', date: '2026-12-23', time: '09:30', category: 'diaper', item: '大便(偏稀)', amount: '1次', photos: ['wxfile://mom_poop.jpg'] }], momStore);
+  Storage.saveDiary({ id: 'cd_m1', date: '2026-12-23', mood: '开心', title: '早起开心', content: '笑嘻嘻', photos: ['wxfile://mom_diary.jpg'] }, momStore);
   Storage.addRecords([Object.assign({}, Parser.parseUtterance('下午3点吃半碗米饭', { now: NOW }).records[0], { id: 'c_d1' })], dadStore);
 
   const s1 = await Cloud.syncAllWithCloud(cfg, momStore, mockWx);
   assert.strictEqual(s1.ok, true);
-  assert.strictEqual(s1.pushedCount, 2);
+  assert.strictEqual(s1.pushedCount, 3);
+  assert.strictEqual(s1.photosUploaded, 2);
 
   const s2 = await Cloud.syncAllWithCloud(cfg, dadStore, mockWx);
   assert.strictEqual(s2.ok, true);
-  assert.strictEqual(s2.addedCount, 1);
+  assert.strictEqual(s2.addedCount, 2);
   assert.strictEqual(s2.diaryAdded, 1);
-  assert.strictEqual(Storage.loadState(dadStore).records.length, 2);
-  assert.strictEqual(Storage.loadState(dadStore).diaries.length, 1);
+  assert.strictEqual(s2.photosCached, 2);
+
+  const dadState = Storage.loadState(dadStore);
+  assert.strictEqual(dadState.records.length, 3);
+  assert.strictEqual(dadState.diaries.length, 1);
+  // 爸爸端照片已自动缓存为本地文件，即使停用云端也能保留全部照片与数据
+  assert.ok(dadState.diaries[0].photos[0].startsWith('saved://'));
+  const dadPoop = dadState.records.find((r) => r.id === 'c_m2');
+  assert.ok(dadPoop.photos[0].startsWith('saved://'));
+
+  // 停用云端后本地数据与缓存照片完好无损
+  Storage.updateSettings({ cloudSync: { enabled: false, envId: 'demo-env', familyCode: 'BABY-999' } }, dadStore);
+  const afterDisable = Storage.loadState(dadStore);
+  assert.strictEqual(afterDisable.settings.cloudSync.enabled, false);
+  assert.strictEqual(afterDisable.records.length, 3);
+  assert.ok(afterDisable.diaries[0].photos[0].startsWith('saved://'));
 
   const s3 = await Cloud.syncAllWithCloud(cfg, momStore, mockWx);
   assert.strictEqual(s3.ok, true);
   assert.strictEqual(s3.addedCount, 1);
-  assert.strictEqual(Storage.loadState(momStore).records.length, 2);
+  assert.strictEqual(Storage.loadState(momStore).records.length, 3);
 
   passed += 1;
   console.log('PASS: 小程序微信云开发(方式B)双向实时同步日常记录与宝宝日记');

@@ -123,7 +123,11 @@ function normalizeRecord(rec) {
     isNewFood: Boolean(rec.isNewFood),
     isVagueItem: Boolean(rec.isVagueItem),
     inProgress: Boolean(rec.inProgress),
-    photos: Array.isArray(rec.photos) ? rec.photos : [],
+    photos: Array.isArray(rec.photos) && rec.photos.length
+      ? rec.photos
+      : (Array.isArray(rec.cloudPhotos) ? rec.cloudPhotos.slice() : []),
+    cloudPhotos: Array.isArray(rec.cloudPhotos) ? rec.cloudPhotos : [],
+    cloudPhotoMap: rec.cloudPhotoMap && typeof rec.cloudPhotoMap === 'object' ? rec.cloudPhotoMap : {},
     note: rec.note || '',
     rawText: rec.rawText || '',
     createdAt: rec.createdAt || new Date().toISOString(),
@@ -131,6 +135,9 @@ function normalizeRecord(rec) {
   }, rec);
 
   if (!next.id) next.id = generateId('rec');
+  if ((!Array.isArray(next.photos) || next.photos.length === 0) && Array.isArray(next.cloudPhotos) && next.cloudPhotos.length > 0) {
+    next.photos = next.cloudPhotos.slice();
+  }
   next.categoryLabel = (Parser.CATEGORY_META[next.category] && Parser.CATEGORY_META[next.category].label) || '其他';
   if (next.category === 'symptom' && (next.temperature === null || Number.isNaN(next.temperature)) && next.amount) {
     const parsedTemp = Parser.parseTemperature(next.amount);
@@ -149,13 +156,19 @@ function normalizeDiary(d) {
     mood: d.mood || '开心',
     title: d.title || '',
     content: d.content || '',
-    photos: Array.isArray(d.photos) ? d.photos : [],
+    photos: Array.isArray(d.photos) && d.photos.length
+      ? d.photos
+      : (Array.isArray(d.cloudPhotos) ? d.cloudPhotos.slice() : []),
     cloudPhotos: Array.isArray(d.cloudPhotos) ? d.cloudPhotos : [],
+    cloudPhotoMap: d.cloudPhotoMap && typeof d.cloudPhotoMap === 'object' ? d.cloudPhotoMap : {},
     snapshotSummary: d.snapshotSummary || '',
     createdAt: d.createdAt || nowIso,
     updatedAt: d.updatedAt || d.createdAt || nowIso
   }, d);
   if (!next.id) next.id = generateId('diary');
+  if ((!Array.isArray(next.photos) || next.photos.length === 0) && Array.isArray(next.cloudPhotos) && next.cloudPhotos.length > 0) {
+    next.photos = next.cloudPhotos.slice();
+  }
   return next;
 }
 
@@ -810,6 +823,26 @@ function buildDoctorSummaryText(records, targetDateYMD, requiredCategories, baby
 
 /* ---------- 合并与微信口令同步 ---------- */
 
+function resolveMergedPhotos(existing, inc) {
+  const existingMap = (existing && existing.cloudPhotoMap) || {};
+  const incMap = (inc && inc.cloudPhotoMap) || {};
+  const nextMap = Object.assign({}, existingMap, incMap);
+  const cloudToLocal = {};
+  Object.keys(nextMap).forEach((loc) => {
+    const cid = nextMap[loc];
+    if (cid && !cloudToLocal[cid]) cloudToLocal[cid] = loc;
+  });
+
+  const incCloud = Array.isArray(inc.cloudPhotos) ? inc.cloudPhotos : [];
+  if (incCloud.length > 0) {
+    const displayPhotos = incCloud.map((cid) => cloudToLocal[cid] || cid);
+    return { photos: displayPhotos, cloudPhotos: incCloud.slice(), cloudPhotoMap: nextMap };
+  }
+  if (Array.isArray(inc.photos) && inc.photos.length > 0) {
+    return { photos: inc.photos.slice(), cloudPhotos: [], cloudPhotoMap: nextMap };
+  }
+  return { photos: [], cloudPhotos: [], cloudPhotoMap: {} };
+}
 function recordContentFingerprint(r) {
   return [r.date, r.time, r.endTime, r.category, r.item, r.amount].join('|');
 }
@@ -848,7 +881,8 @@ function mergeRecords(incomingRecords, incomingDeletedMap, customStorage) {
       const incTime = String(inc.updatedAt || inc.createdAt || '');
       const locTime = String(existing.updatedAt || existing.createdAt || '');
       if (incTime > locTime) {
-        localMap[inc.id] = inc;
+        const mergedPhotoFields = resolveMergedPhotos(existing, inc);
+        localMap[inc.id] = Object.assign({}, inc, mergedPhotoFields);
         updatedCount += 1;
       }
     } else {
@@ -907,10 +941,8 @@ function mergeDiaries(incomingDiaries, incomingDeletedDiaries, customStorage) {
     const existing = localMap[inc.id];
     if (existing) {
       if (String(inc.updatedAt || '') > String(existing.updatedAt || '')) {
-        // 保留本地独有照片路径
-        localMap[inc.id] = Object.assign({}, inc, {
-          photos: existing.photos && existing.photos.length ? existing.photos : inc.photos
-        });
+        const mergedPhotoFields = resolveMergedPhotos(existing, inc);
+        localMap[inc.id] = Object.assign({}, inc, mergedPhotoFields);
         diaryUpdated += 1;
       }
     } else {

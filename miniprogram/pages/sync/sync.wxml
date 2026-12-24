@@ -30,7 +30,7 @@
     <view class="section-title">
       <text>👨‍👩‍👧 家人一起记（双人同步）</text>
     </view>
-    <view class="desc">爸爸妈妈一起带娃时，可用微信传口令/文件合并，或填同一个家庭暗号自动同步。</view>
+    <view class="desc">本地优先保存；开启云同步后，记录、日记与照片都会在双方手机实时一致更新，随时可停用并保留全部本地数据。</view>
 
     <!-- 自动同步常用区 -->
     <view class="field">
@@ -41,17 +41,19 @@
       </view>
     </view>
 
-    <view class="switch-row" bindtap="onToggleCloudEnabled">
-      <text>开启自动同步</text>
-      <switch checked="{{cloudForm.enabled}}" color="#FF7A59" />
+    <view class="switch-row">
+      <text>开启云端自动同步（文字 + 照片）</text>
+      <switch checked="{{cloudForm.enabled}}" bindchange="onCloudSwitchChange" color="#FF7A59" />
     </view>
 
     <view wx:if="{{cloudStatusMsg}}" class="cloud-msg {{cloudStatusOk ? 'ok' : 'err'}}">{{cloudStatusMsg}}</view>
 
     <view class="two-col" style="margin-bottom: 14rpx;">
-      <view class="btn-primary" bindtap="onSaveAndSyncCloud">保存并立即同步</view>
+      <view class="btn-primary" bindtap="onSaveAndSyncCloud">{{cloudForm.enabled ? '立即与云端同步' : '保存并开启云同步'}}</view>
       <button class="btn-secondary share-btn" open-type="share">转发给家人</button>
     </view>
+
+    <view wx:if="{{cloudForm.enabled}}" class="btn-secondary" style="margin-bottom: 14rpx; text-align: center;" bindtap="onDisableCloudSync">停用云端同步（保留全部本地数据与照片）</view>
 
     <view class="guide-toggle" bindtap="onToggleGuide">{{showCloudGuide ? '收起首次开通指引 ▲' : '⚙️ 首次使用自动同步？点这里看开通配置 ▼'}}</view>
     <view wx:if="{{showCloudGuide}}" class="guide-box">

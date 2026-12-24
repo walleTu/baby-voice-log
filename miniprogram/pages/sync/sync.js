@@ -176,7 +176,43 @@ Page({
   onToggleGuide() { this.setData({ showCloudGuide: !this.data.showCloudGuide }); },
   onInputEnvId(e) { this.setData({ 'cloudForm.envId': e.detail.value.trim() }); },
   onInputFamilyCode(e) { this.setData({ 'cloudForm.familyCode': e.detail.value.trim() }); },
-  onToggleCloudEnabled() { this.setData({ 'cloudForm.enabled': !this.data.cloudForm.enabled }); },
+
+  onCloudSwitchChange(e) {
+    const nextEnabled = Boolean(e && e.detail && e.detail.value);
+    if (!nextEnabled) {
+      this.disableCloudSyncNow();
+    } else {
+      this.setData({ 'cloudForm.enabled': true });
+      this.onSaveAndSyncCloud();
+    }
+  },
+
+  onDisableCloudSync() {
+    wx.showModal({
+      title: '停用云端同步',
+      content: '停用后，已同步到手机上的全部记录、宝宝日记和照片都会完整保留在本地，之后可继续纯本地或微信口令使用，随时也可以再重新开启。确定停用吗？',
+      success: (res) => {
+        if (!res.confirm) return;
+        this.disableCloudSyncNow();
+      }
+    });
+  },
+
+  disableCloudSyncNow() {
+    const form = Object.assign({}, this.data.cloudForm, { enabled: false });
+    this.setData({
+      cloudForm: form,
+      cloudStatusOk: true,
+      cloudStatusMsg: '已停用云端同步，全部本地记录与照片已安全保留，可随时转为纯本地使用。'
+    });
+    Storage.updateSettings({ cloudSync: form });
+    const app = getApp();
+    if (app) {
+      app.globalData.cloudReady = false;
+      app.globalData.syncStatusText = '';
+    }
+    wx.showToast({ title: '已停用云端（本地数据保留）', icon: 'none' });
+  },
 
   onGenFamilyCode() {
     const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -210,9 +246,12 @@ Page({
     if (app) app.initCloud();
     const res = await Cloud.syncAllWithCloud(form);
     if (res.ok) {
+      const photoInfo = (res.photosUploaded || res.photosCached)
+        ? `，照片上传${res.photosUploaded || 0}张/缓存${res.photosCached || 0}张`
+        : '';
       this.setData({
         cloudStatusOk: true,
-        cloudStatusMsg: `同步成功！新增${res.addedCount}条记录、${res.diaryAdded}篇日记，上传${res.pushedCount}项`
+        cloudStatusMsg: `同步成功！新增${res.addedCount}条记录、${res.diaryAdded}篇日记，上传${res.pushedCount}项${photoInfo}`
       });
     } else {
       this.setData({ cloudStatusOk: false, cloudStatusMsg: res.message });

@@ -3,6 +3,16 @@ const Storage = require('./storage.js');
 const RECORD_COLLECTION = 'baby_sync_records';
 const DIARY_COLLECTION = 'baby_sync_diaries';
 
+function isCloudFileId(path) {
+  return typeof path === 'string' && path.startsWith('cloud://');
+}
+
+function getFileExtension(filePath) {
+  const clean = String(filePath || '').split('?')[0];
+  const m = clean.match(/\.(jpg|jpeg|png|webp|gif)$/i);
+  return m ? `.${m[1].toLowerCase()}` : '.jpg';
+}
+
 function getDatabase(envId, customWx) {
   const wxRef = customWx || (typeof wx !== 'undefined' ? wx : null);
   if (!wxRef || !wxRef.cloud) return null;
@@ -38,6 +48,100 @@ async function upsertDoc(col, docId, data) {
   });
 }
 
+async function uploadPendingPhotosForItem(item, kind, familyCode, wxRef) {
+  const photos = Array.isArray(item.photos) ? item.photos : [];
+  if (photos.length === 0) {
+    return {
+      cloudPhotos: [],
+      cloudPhotoMap: {},
+      uploadedCount: 0,
+      changed: Boolean((item.cloudPhotos && item.cloudPhotos.length) || (item.cloudPhotoMap && Object.keys(item.cloudPhotoMap).length))
+    };
+  }
+
+  const prevMap = Object.assign({}, item.cloudPhotoMap || {});
+  const nextMap = {};
+  const nextCloudPhotos = [];
+  let uploadedCount = 0;
+  const canUpload = Boolean(wxRef && wxRef.cloud && typeof wxRef.cloud.uploadFile === 'function');
+
+  for (let i = 0; i < photos.length; i += 1) {
+    const p = photos[i];
+    if (!p) continue;
+    if (isCloudFileId(p)) {
+      nextCloudPhotos.push(p);
+      continue;
+    }
+    if (prevMap[p]) {
+      nextMap[p] = prevMap[p];
+      nextCloudPhotos.push(prevMap[p]);
+      continue;
+    }
+    if (!canUpload) continue;
+    try {
+      const ext = getFileExtension(p);
+      const cloudPath = `baby-sync/${familyCode}/${kind}_${item.id}_${i}_${Date.now()}${ext}`;
+      const upRes = await wxRef.cloud.uploadFile({ cloudPath, filePath: p });
+      if (upRes && upRes.fileID) {
+        nextMap[p] = upRes.fileID;
+        nextCloudPhotos.push(upRes.fileID);
+        uploadedCount += 1;
+      }
+    } catch (_err) {
+      // 单张照片上传失败不阻断整体数据同步
+    }
+  }
+
+  const prevCloudJson = JSON.stringify(item.cloudPhotos || []);
+  const nextCloudJson = JSON.stringify(nextCloudPhotos);
+  const changed = uploadedCount > 0 || prevCloudJson !== nextCloudJson;
+
+  return {
+    cloudPhotos: nextCloudPhotos,
+    cloudPhotoMap: nextMap,
+    uploadedCount,
+    changed
+  };
+}
+
+async function cacheRemotePhotosLocally(item, wxRef) {
+  const photos = Array.isArray(item.photos) ? item.photos : [];
+  if (!wxRef || !wxRef.cloud || typeof wxRef.cloud.downloadFile !== 'function') {
+    return { photos, cloudPhotoMap: item.cloudPhotoMap || {}, cachedCount: 0 };
+  }
+  const nextMap = Object.assign({}, item.cloudPhotoMap || {});
+  const nextPhotos = photos.slice();
+  let cachedCount = 0;
+
+  for (let i = 0; i < nextPhotos.length; i += 1) {
+    const p = nextPhotos[i];
+    if (!isCloudFileId(p)) continue;
+    try {
+      const dl = await wxRef.cloud.downloadFile({ fileID: p });
+      if (dl && dl.tempFilePath) {
+        const persisted = Storage.persistLocalPhotos([dl.tempFilePath], wxRef);
+        const finalLocal = persisted[0] || dl.tempFilePath;
+        nextPhotos[i] = finalLocal;
+        nextMap[finalLocal] = p;
+        cachedCount += 1;
+      }
+    } catch (_err) {
+      // 下载失败保留 cloud:// 占位，不影响展示其它记录
+    }
+  }
+
+  return { photos: nextPhotos, cloudPhotoMap: nextMap, cachedCount };
+}
+
+function buildRecordCloudPayload(rec, cloudPhotos) {
+  const copy = Object.assign({}, rec, {
+    cloudPhotos: Array.isArray(cloudPhotos) ? cloudPhotos : []
+  });
+  delete copy.photos;
+  delete copy.cloudPhotoMap;
+  return copy;
+}
+
 async function testCloudConnection(cloudCfg, customWx) {
   const cfg = cloudCfg || {};
   if (!cfg.familyCode || !String(cfg.familyCode).trim()) {
@@ -50,13 +154,13 @@ async function testCloudConnection(cloudCfg, customWx) {
   try {
     await db.collection(RECORD_COLLECTION).limit(1).get();
     await db.collection(DIARY_COLLECTION).limit(1).get();
-    return { ok: true, message: '微信云开发连接成功！爸爸妈妈填同一个家庭码即可实时同步。' };
+    return { ok: true, message: '微信云开发连接成功！记录、日记和照片都能双端同步。' };
   } catch (err) {
     const msg = (err && (err.errMsg || err.message)) || '';
     if (/not exist|collection/i.test(msg)) {
       return {
         ok: false,
-        message: '已连上云开发，但缺少数据集合。请在云开发控制台数据库新建 baby_sync_records 和 baby_sync_diaries 两个集合（权限选“所有用户可读，仅创建者可读写”或自定义安全规则/测试模式）。'
+        message: '已连上云开发，但缺少数据集合。请在云开发控制台数据库新建 baby_sync_records 和 baby_sync_diaries 两个集合（测试阶段可用所有用户可读写）。'
       };
     }
     return { ok: false, message: `连接云开发失败：${msg || '请检查环境 ID 和网络'}` };
@@ -69,7 +173,8 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
   if (!familyCode) {
     return { ok: false, message: '请先填写家庭同步码' };
   }
-  const db = getDatabase(cfg.envId, customWx);
+  const wxRef = customWx || (typeof wx !== 'undefined' ? wx : null);
+  const db = getDatabase(cfg.envId, wxRef);
   if (!db) {
     return { ok: false, message: '未检测到微信云开发能力' };
   }
@@ -123,18 +228,70 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
     const diaryMerge = Storage.mergeDiaries(incomingDiaries, incomingDelDiaries, customStorage);
     const localState = diaryMerge.state;
 
-    // 3. 推送本地新增/更新的日常记录
+    // 3. 把云端拉来的新照片缓存到本地（这样以后即使停用云端，照片也全留在手机本地）
+    let photosCached = 0;
+    let stateMutated = false;
+
+    for (let i = 0; i < localState.records.length; i += 1) {
+      const r = localState.records[i];
+      if ((r.photos || []).some(isCloudFileId)) {
+        const cached = await cacheRemotePhotosLocally(r, wxRef);
+        if (cached.cachedCount > 0) {
+          localState.records[i] = Object.assign({}, r, {
+            photos: cached.photos,
+            cloudPhotoMap: cached.cloudPhotoMap
+          });
+          photosCached += cached.cachedCount;
+          stateMutated = true;
+        }
+      }
+    }
+
+    for (let i = 0; i < localState.diaries.length; i += 1) {
+      const d = localState.diaries[i];
+      if ((d.photos || []).some(isCloudFileId)) {
+        const cached = await cacheRemotePhotosLocally(d, wxRef);
+        if (cached.cachedCount > 0) {
+          localState.diaries[i] = Object.assign({}, d, {
+            photos: cached.photos,
+            cloudPhotoMap: cached.cloudPhotoMap
+          });
+          photosCached += cached.cachedCount;
+          stateMutated = true;
+        }
+      }
+    }
+
+    // 4. 上传本地新增照片并推送本地日常记录
     let pushedCount = 0;
-    for (const rec of localState.records) {
+    let photosUploaded = 0;
+
+    for (let i = 0; i < localState.records.length; i += 1) {
+      let rec = localState.records[i];
+      const up = await uploadPendingPhotosForItem(rec, 'rec', familyCode, wxRef);
+      if (up.changed) {
+        photosUploaded += up.uploadedCount;
+        rec = Object.assign({}, rec, {
+          cloudPhotos: up.cloudPhotos,
+          cloudPhotoMap: up.cloudPhotoMap
+        });
+        localState.records[i] = rec;
+        stateMutated = true;
+      }
+
       const docId = `${familyCode}__${rec.id}`;
       const remote = remoteRecMap[rec.id];
       const localUpd = String(rec.updatedAt || rec.createdAt || '');
       const remoteUpd = remote ? String(remote.updatedAt || '') : '';
-      if (!remote || remote.deleted || localUpd > remoteUpd) {
+      const remoteCloudStr = JSON.stringify((remote && remote.payload && remote.payload.cloudPhotos) || []);
+      const localCloudStr = JSON.stringify(rec.cloudPhotos || []);
+      const needsPhotoSync = !remote || (localCloudStr !== remoteCloudStr && localUpd >= remoteUpd);
+
+      if (!remote || remote.deleted || localUpd > remoteUpd || needsPhotoSync) {
         await upsertDoc(recCol, docId, {
           recordId: rec.id,
           familyCode,
-          payload: rec,
+          payload: buildRecordCloudPayload(rec, rec.cloudPhotos),
           updatedAt: rec.updatedAt || rec.createdAt || new Date().toISOString(),
           deleted: false
         });
@@ -159,13 +316,29 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
       }
     }
 
-    // 4. 推送本地新增/更新的日记
-    for (const d of localState.diaries) {
+    // 5. 上传本地新增照片并推送本地宝宝日记
+    for (let i = 0; i < localState.diaries.length; i += 1) {
+      let d = localState.diaries[i];
+      const up = await uploadPendingPhotosForItem(d, 'diary', familyCode, wxRef);
+      if (up.changed) {
+        photosUploaded += up.uploadedCount;
+        d = Object.assign({}, d, {
+          cloudPhotos: up.cloudPhotos,
+          cloudPhotoMap: up.cloudPhotoMap
+        });
+        localState.diaries[i] = d;
+        stateMutated = true;
+      }
+
       const docId = `${familyCode}__${d.id}`;
       const remote = remoteDiaryMap[d.id];
       const localUpd = String(d.updatedAt || d.createdAt || '');
       const remoteUpd = remote ? String(remote.updatedAt || '') : '';
-      if (!remote || remote.deleted || localUpd > remoteUpd) {
+      const remoteCloudStr = JSON.stringify((remote && remote.payload && remote.payload.cloudPhotos) || []);
+      const localCloudStr = JSON.stringify(d.cloudPhotos || []);
+      const needsPhotoSync = !remote || (localCloudStr !== remoteCloudStr && localUpd >= remoteUpd);
+
+      if (!remote || remote.deleted || localUpd > remoteUpd || needsPhotoSync) {
         await upsertDoc(diaryCol, docId, {
           diaryId: d.id,
           familyCode,
@@ -204,13 +377,19 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
       }
     }
 
+    if (stateMutated) {
+      Storage.saveState(localState, customStorage);
+    }
+
     return {
       ok: true,
       addedCount: recMerge.addedCount,
       updatedCount: recMerge.updatedCount,
       diaryAdded: diaryMerge.diaryAdded,
       diaryUpdated: diaryMerge.diaryUpdated,
-      pushedCount
+      pushedCount,
+      photosUploaded,
+      photosCached
     };
   } catch (err) {
     const msg = (err && (err.errMsg || err.message)) || '云端同步遇到网络或权限问题';
