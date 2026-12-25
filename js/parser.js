@@ -688,24 +688,37 @@
     return `已记下${catLabel}${record.item ? `（${record.item}）` : ''}，还缺【${labels.join('、')}】，请点击或输入补充`;
   }
 
-  function parseSingleClause(clause, nowDate, sharedDateYMD) {
+  function stripTimeAndDateText(text, matchedTimeText) {
+    let cleaned = String(text || '');
+    if (matchedTimeText) cleaned = cleaned.replace(matchedTimeText, ' ');
+    return cleaned
+      .replace(/(今天|今日|昨天|昨日|前天|刚才|刚刚|这会儿|现在)/g, ' ')
+      .replace(/(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)/g, ' ')
+      .replace(/[，,。；;！!\s]+/g, '')
+      .trim();
+  }
+
+  function parseSingleClause(clause, nowDate, sharedDateYMD, forcedCategory, defaultItem) {
     const text = clause.trim();
     if (!text) return null;
 
-    const category = detectCategory(text);
+    const explicitCategory = detectCategory(text);
+    const category = explicitCategory || (forcedCategory && CATEGORY_META[forcedCategory] ? forcedCategory : '');
     const timeInfo = parseTimeAndRange(text, nowDate);
     const dateYMD = sharedDateYMD || parseDateOffset(text, nowDate);
 
     if (!category) {
-      const amountOnly = text.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十百半]+)\s*(?:毫升|ml|ML|克|g|G|碗|勺|个|次|小时|分钟|度|℃|袋|粒)/);
+      const amountOnly = text.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十百半]+)\s*(?:毫升|ml|ML|克|g|G|碗|勺|个|次|小时|分钟|度|℃|°C|袋|包|粒|颗|片|滴)/);
       const durationOnly = parseDurationMinutes(text);
       const tempOnly = parseTemperature(text);
       if (timeInfo.startTime || amountOnly || durationOnly > 0 || tempOnly !== null) {
         return {
           _fragment: true,
           timeInfo,
+          hasAmount: Boolean(amountOnly),
           durationMinutes: durationOnly,
           temperature: tempOnly,
+          hasOnlyTime: Boolean(timeInfo.startTime) && !timeInfo.endTime && !amountOnly && !durationOnly && tempOnly === null && !stripTimeAndDateText(text, timeInfo.matchedText),
           rawText: text
         };
       }
@@ -783,6 +796,11 @@
       record.amount = ot.amount;
     }
 
+    if (!explicitCategory && forcedCategory === category && !record.item && defaultItem) {
+      record.item = defaultItem;
+      record.isVagueItem = false;
+    }
+
     record.missingFields = computeMissingFields(record);
     record.promptMessage = buildPromptForMissing(record);
     return record;
@@ -816,6 +834,8 @@
     }
 
     let currentDateYMD = opts.defaultDate || formatDateYMD(nowDate);
+    const defaultCategory = opts.defaultCategory && CATEGORY_META[opts.defaultCategory] ? opts.defaultCategory : '';
+    const defaultItem = String(opts.defaultItem || '').trim();
     const clauses = splitClauses(raw);
     const records = [];
     let pendingTimeOnly = null;
@@ -824,7 +844,33 @@
       if (hasExplicitDate(clause)) {
         currentDateYMD = parseDateOffset(clause, nowDate);
       }
-      const parsed = parseSingleClause(clause, nowDate, currentDateYMD);
+      let parsed = parseSingleClause(clause, nowDate, currentDateYMD);
+
+      if ((!parsed || parsed._fragment) && defaultCategory) {
+        const prev = records.length > 0 ? records[records.length - 1] : null;
+        const canSupplementPrev = Boolean(
+          parsed &&
+          parsed._fragment &&
+          prev &&
+          prev.missingFields &&
+          prev.missingFields.length > 0 &&
+          (
+            (prev.missingFields.includes('sleepEndOrDuration') && (parsed.durationMinutes > 0 || (parsed.timeInfo.startTime && !parsed.hasAmount))) ||
+            (prev.missingFields.includes('amount') && parsed.hasAmount && !parsed.timeInfo.startTime) ||
+            (prev.missingFields.includes('duration') && parsed.durationMinutes > 0 && !parsed.timeInfo.startTime) ||
+            (prev.missingFields.includes('temperature') && parsed.temperature !== null && !parsed.timeInfo.startTime) ||
+            (prev.missingFields.includes('time') && parsed.hasOnlyTime)
+          )
+        );
+        if (!canSupplementPrev) {
+          if (parsed && parsed._fragment && parsed.hasOnlyTime && records.length === 0) {
+            pendingTimeOnly = parsed.timeInfo;
+            continue;
+          }
+          parsed = parseSingleClause(clause, nowDate, currentDateYMD, defaultCategory, defaultItem);
+        }
+      }
+
       if (!parsed) continue;
 
       if (parsed._fragment) {

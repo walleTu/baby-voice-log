@@ -438,7 +438,7 @@
   <view wx:if="{{showBatch}}" class="modal-mask" catchtap="onCloseBatch">
     <view class="modal-sheet batch-sheet" catchtap="noop">
       <view class="modal-head">
-        <text class="modal-title">📋 一次记多条</text>
+        <text class="modal-title">{{batchTitle || '📋 一次记多条'}}</text>
         <text class="modal-close" bindtap="onCloseBatch">✕</text>
       </view>
 
@@ -473,7 +473,7 @@
           value="{{batchText}}"
           bindinput="onBatchTextInput"
           maxlength="-1"
-          placeholder="每行一条或连续写，例如：&#10;08:00 喝配方奶 150ml&#10;10:30 喝水 40ml&#10;11:00 午睡到 12:30"
+          placeholder="{{batchTextPlaceholder}}"
         />
         <view class="batch-parse-actions">
           <view class="btn-secondary batch-parse-btn" bindtap="onParseBatchText">🔍 拆解预览到下方</view>
@@ -498,8 +498,8 @@
             <text wx:if="{{batchRows.length > 1}}" class="batch-row-del" data-idx="{{index}}" bindtap="onRemoveBatchRow">删</text>
           </view>
           <view class="two-col">
-            <input class="field-input batch-ipt" value="{{item.item}}" data-idx="{{index}}" bindinput="onBatchRowItemInput" placeholder="内容（如：配方奶/米饭）" />
-            <input class="field-input batch-ipt" value="{{item.amount}}" data-idx="{{index}}" bindinput="onBatchRowAmountInput" placeholder="量/时长（如：150ml/45分钟）" />
+            <input class="field-input batch-ipt" value="{{item.item}}" data-idx="{{index}}" bindinput="onBatchRowItemInput" placeholder="{{item.itemPlaceholder || '内容'}}" />
+            <input class="field-input batch-ipt" value="{{item.amount}}" data-idx="{{index}}" bindinput="onBatchRowAmountInput" placeholder="{{item.amountPlaceholder || '量/时长'}}" />
           </view>
         </view>
       </view>

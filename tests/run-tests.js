@@ -434,6 +434,55 @@ async function runCloudSyncTests() {
 
   passed += 1;
   console.log('PASS: 多条一次输入（无标点连贯语音 + 多行跨天批量拆解）');
+
+  // 指定默认类型时的多条解析验证（对应各快捷弹窗切入「一次记多条」）
+  {
+    const rWater = Parser.parseUtterance('08:30 50ml\n10:30 80ml', {
+      now: NOW,
+      defaultCategory: 'water',
+      defaultItem: '温开水'
+    });
+    assert.strictEqual(rWater.records.length, 2);
+    assert.strictEqual(rWater.records[0].category, 'water');
+    assert.strictEqual(rWater.records[0].amount, '50ml');
+    assert.strictEqual(rWater.records[1].category, 'water');
+    assert.strictEqual(rWater.records[1].amount, '80ml');
+
+    const rSleep = Parser.parseUtterance('09:30 到 10:30\n14:00 1小时', {
+      now: NOW,
+      defaultCategory: 'sleep',
+      defaultItem: '小睡'
+    });
+    assert.strictEqual(rSleep.records.length, 2);
+    assert.strictEqual(rSleep.records[0].category, 'sleep');
+    assert.strictEqual(rSleep.records[0].durationMinutes, 60);
+    assert.strictEqual(rSleep.records[1].category, 'sleep');
+    assert.strictEqual(rSleep.records[1].durationMinutes, 60);
+
+    const rMilk = Parser.parseUtterance('08:00 150ml\n11:30 180ml', {
+      now: NOW,
+      defaultCategory: 'diet',
+      defaultItem: '配方奶'
+    });
+    assert.strictEqual(rMilk.records.length, 2);
+    assert.strictEqual(rMilk.records[0].item, '配方奶');
+    assert.strictEqual(rMilk.records[0].amount, '150ml');
+    assert.strictEqual(rMilk.records[1].item, '配方奶');
+    assert.strictEqual(rMilk.records[1].amount, '180ml');
+
+    const rTemp = Parser.parseUtterance('08:00 38.5℃\n12:00 37.9度', {
+      now: NOW,
+      defaultCategory: 'symptom'
+    });
+    assert.strictEqual(rTemp.records.length, 2);
+    assert.strictEqual(rTemp.records[0].category, 'symptom');
+    assert.strictEqual(rTemp.records[0].temperature, 38.5);
+    assert.strictEqual(rTemp.records[1].category, 'symptom');
+    assert.strictEqual(rTemp.records[1].temperature, 37.9);
+  }
+
+  passed += 1;
+  console.log('PASS: 各类别快捷弹窗「一次记多条」默认类型批量拆解');
   console.log(`\n共通过 ${passed} 项测试`);
 }
 

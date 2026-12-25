@@ -316,6 +316,11 @@ Page({
     showBatch: false,
     batchDate: '',
     batchText: '',
+    batchTitle: '📋 一次记多条',
+    batchDefaultCategory: 'diet',
+    batchDefaultMode: '',
+    batchDefaultItem: '',
+    batchTextPlaceholder: '每行一条或连续写，例如：\n08:00 喝配方奶 150ml\n10:30 喝水 40ml\n11:00 午睡到 12:30',
     batchRows: [],
     voiceTarget: 'bottom'
   },
@@ -1187,7 +1192,10 @@ Page({
   },
 
   onSwitchQuickToBatch() {
-    const cfg = QUICK_CONFIG[this.data.quickAddMode];
+    const mode = this.data.quickAddMode || '';
+    const cfg = QUICK_CONFIG[mode];
+    const targetCategory = cfg ? cfg.category : 'diet';
+    const meta = this.getBatchPresetMeta(targetCategory, mode);
     const baseDate = this.data.qaDate || this.data.selectedDate || Parser.formatDateYMD(new Date());
     const rows = [];
     if (cfg) {
@@ -1204,10 +1212,12 @@ Page({
         item: rec.item || '',
         amount: rec.amount || (rec.inProgress ? '还在睡(计时)' : ''),
         inProgress: Boolean(rec.inProgress),
-        isNewFood: Boolean(rec.isNewFood)
+        isNewFood: Boolean(rec.isNewFood),
+        itemPlaceholder: meta.itemPlaceholder,
+        amountPlaceholder: meta.amountPlaceholder
       });
     }
-    rows.push(this.createEmptyBatchRow(Parser.formatTimeHM(new Date())));
+    rows.push(this.createEmptyBatchRow(Parser.formatTimeHM(new Date()), targetCategory, mode));
     this.setData({
       showQuickAdd: false,
       qaManageMode: false,
@@ -1215,6 +1225,11 @@ Page({
       showBatch: true,
       batchDate: baseDate,
       batchText: '',
+      batchDefaultCategory: targetCategory,
+      batchDefaultMode: mode,
+      batchDefaultItem: cfg ? (cfg.defaultItem || '') : '',
+      batchTitle: mode ? `📋 一次记多条 · 默认「${meta.shortLabel}」` : '📋 一次记多条',
+      batchTextPlaceholder: mode ? meta.textPlaceholder : '每行一条或连续写，例如：\n08:00 喝配方奶 150ml\n10:30 喝水 40ml\n11:00 午睡到 12:30',
       batchRows: rows
     });
   },
@@ -1330,29 +1345,114 @@ Page({
   },
 
   /* ---------- 一次记多条（批量手动/语音拆解） ---------- */
-  createEmptyBatchRow(timeStr) {
+  getBatchPresetMeta(category, mode) {
+    const map = {
+      milk: {
+        shortLabel: '喝奶',
+        itemPlaceholder: '内容（如：配方奶、母乳）',
+        amountPlaceholder: '奶量（如：150ml）',
+        textPlaceholder: '每行一条或语音连着说，默认记「喝奶」：\n08:00 150ml\n11:30 母乳 120ml\n15:00 180ml'
+      },
+      meal: {
+        shortLabel: '吃饭/辅食',
+        itemPlaceholder: '内容（如：米饭、鸡蛋羹）',
+        amountPlaceholder: '食量（如：半碗、80g）',
+        textPlaceholder: '每行一条或语音连着说，默认记「吃饭/辅食」：\n08:30 米粉 半碗\n12:00 番茄炒蛋 1小碗'
+      },
+      diet: {
+        shortLabel: '饮食',
+        itemPlaceholder: '内容（如：配方奶/米饭）',
+        amountPlaceholder: '量（如：150ml/半碗）',
+        textPlaceholder: '每行一条或连续写，例如：\n08:00 喝配方奶 150ml\n10:30 喝水 40ml\n11:00 午睡到 12:30'
+      },
+      water: {
+        shortLabel: '喝水',
+        itemPlaceholder: '内容（如：温开水、白开水）',
+        amountPlaceholder: '水量（如：30ml、50ml）',
+        textPlaceholder: '每行一条或语音连着说，默认记「喝水」：\n09:00 30ml\n11:30 50ml\n16:00 温水 40ml'
+      },
+      sleep: {
+        shortLabel: '睡觉',
+        itemPlaceholder: '内容（如：午睡、小睡、夜觉）',
+        amountPlaceholder: '时长（如：1小时、还在睡）',
+        textPlaceholder: '每行一条或语音连着说，默认记「睡觉」：\n09:30 45分钟\n13:30 到 15:00'
+      },
+      nightWake: {
+        shortLabel: '夜醒',
+        itemPlaceholder: '内容（如：夜醒哭闹、喝夜奶）',
+        amountPlaceholder: '时长/次数（如：15分钟、1次）',
+        textPlaceholder: '每行一条或语音连着说，默认记「夜醒」：\n01:30 10分钟\n04:00 喝奶 15分钟'
+      },
+      diaper: {
+        shortLabel: '拉撒',
+        itemPlaceholder: '内容（如：大便正常、小便）',
+        amountPlaceholder: '次数/分量（如：1次、较多）',
+        textPlaceholder: '每行一条或语音连着说，默认记「拉撒」：\n08:30 大便正常 1次\n11:00 小便 较多'
+      },
+      outdoor: {
+        shortLabel: '户外',
+        itemPlaceholder: '内容（如：公园散步、晒太阳）',
+        amountPlaceholder: '时长（如：30分钟、1小时）',
+        textPlaceholder: '每行一条或语音连着说，默认记「户外」：\n09:30 晒太阳 30分钟\n16:00 公园散步 1小时'
+      },
+      symptom: {
+        shortLabel: '体温/症状',
+        itemPlaceholder: '内容（如：发烧、咳嗽）',
+        amountPlaceholder: '体温/情况（如：38.5℃）',
+        textPlaceholder: '每行一条或语音连着说，默认记「体温/症状」：\n08:00 38.5℃\n12:00 咳嗽 37.6℃'
+      },
+      medicine: {
+        shortLabel: '吃药/护理',
+        itemPlaceholder: '内容（如：美林、益生菌）',
+        amountPlaceholder: '用量（如：5ml、1袋）',
+        textPlaceholder: '每行一条或语音连着说，默认记「吃药/护理」：\n08:00 美林 5ml\n14:00 益生菌 1袋'
+      }
+    };
+    if (mode && map[mode]) return map[mode];
+    if (category && map[category]) return map[category];
+    return {
+      shortLabel: '其他',
+      itemPlaceholder: '内容（如：洗澡、拍嗝）',
+      amountPlaceholder: '数量/备注（如：1次）',
+      textPlaceholder: '每行一条或连续写，例如：\n08:00 喝配方奶 150ml\n10:30 喝水 40ml\n11:00 午睡到 12:30'
+    };
+  },
+
+  createEmptyBatchRow(timeStr, defaultCategory, modeHint) {
+    const cat = defaultCategory || this.data.batchDefaultCategory || 'diet';
+    const catIdx = Math.max(0, CATEGORY_OPTIONS.findIndex((c) => c.id === cat));
+    const resolvedMode = modeHint !== undefined ? modeHint : (cat === this.data.batchDefaultCategory ? this.data.batchDefaultMode : '');
+    const meta = this.getBatchPresetMeta(cat, resolvedMode);
     return {
       uid: `br_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       date: '',
-      catIndex: 0,
-      category: 'diet',
+      catIndex: catIdx,
+      category: cat,
       time: timeStr || Parser.formatTimeHM(new Date()),
       endTime: '',
       durationMinutes: 0,
       item: '',
       amount: '',
       inProgress: false,
-      isNewFood: false
+      isNewFood: false,
+      itemPlaceholder: meta.itemPlaceholder,
+      amountPlaceholder: meta.amountPlaceholder
     };
   },
 
   onOpenBatch() {
     const nowHM = Parser.formatTimeHM(new Date());
+    const defaultTextPlaceholder = '每行一条或连续写，例如：\n08:00 喝配方奶 150ml\n10:30 喝水 40ml\n11:00 午睡到 12:30';
     this.setData({
       showBatch: true,
       batchDate: this.data.selectedDate || Parser.formatDateYMD(new Date()),
       batchText: '',
-      batchRows: [this.createEmptyBatchRow(nowHM), this.createEmptyBatchRow(nowHM)]
+      batchDefaultCategory: 'diet',
+      batchDefaultMode: '',
+      batchDefaultItem: '',
+      batchTitle: '📋 一次记多条',
+      batchTextPlaceholder: defaultTextPlaceholder,
+      batchRows: [this.createEmptyBatchRow(nowHM, 'diet', ''), this.createEmptyBatchRow(nowHM, 'diet', '')]
     });
   },
 
@@ -1376,7 +1476,9 @@ Page({
     }
     const parsed = Parser.parseUtterance(txt, {
       now: new Date(),
-      defaultDate: this.data.batchDate || this.data.selectedDate
+      defaultDate: this.data.batchDate || this.data.selectedDate,
+      defaultCategory: this.data.batchDefaultMode ? this.data.batchDefaultCategory : '',
+      defaultItem: this.data.batchDefaultMode ? this.data.batchDefaultItem : ''
     });
     if (!parsed.records || parsed.records.length === 0) {
       wx.showToast({ title: '暂未拆出记录，可直接在下方手动填', icon: 'none' });
@@ -1384,6 +1486,7 @@ Page({
     }
     const newRows = parsed.records.map((r) => {
       const catIdx = Math.max(0, CATEGORY_OPTIONS.findIndex((c) => c.id === r.category));
+      const meta = this.getBatchPresetMeta(r.category, r.category === this.data.batchDefaultCategory ? this.data.batchDefaultMode : '');
       return {
         uid: `br_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date: r.date || '',
@@ -1395,7 +1498,9 @@ Page({
         item: r.item || '',
         amount: r.amount || (r.inProgress ? '还在睡(计时)' : ''),
         inProgress: Boolean(r.inProgress),
-        isNewFood: Boolean(r.isNewFood)
+        isNewFood: Boolean(r.isNewFood),
+        itemPlaceholder: meta.itemPlaceholder,
+        amountPlaceholder: meta.amountPlaceholder
       };
     });
     const keptExisting = (this.data.batchRows || []).filter((r) => r.item.trim() || r.amount.trim());
@@ -1412,23 +1517,26 @@ Page({
   },
 
   onAddBatchRow() {
-    const rows = (this.data.batchRows || []).concat([this.createEmptyBatchRow(Parser.formatTimeHM(new Date()))]);
+    const rows = (this.data.batchRows || []).concat([this.createEmptyBatchRow(Parser.formatTimeHM(new Date()), this.data.batchDefaultCategory)]);
     this.setData({ batchRows: rows });
   },
 
   onRemoveBatchRow(e) {
     const idx = Number(e.currentTarget.dataset.idx);
     const rows = (this.data.batchRows || []).filter((_, i) => i !== idx);
-    this.setData({ batchRows: rows.length ? rows : [this.createEmptyBatchRow()] });
+    this.setData({ batchRows: rows.length ? rows : [this.createEmptyBatchRow('', this.data.batchDefaultCategory)] });
   },
 
   onBatchRowCatChange(e) {
     const idx = Number(e.currentTarget.dataset.idx);
     const catIdx = Number(e.detail.value);
     const cat = CATEGORY_OPTIONS[catIdx] ? CATEGORY_OPTIONS[catIdx].id : 'diet';
+    const meta = this.getBatchPresetMeta(cat, cat === this.data.batchDefaultCategory ? this.data.batchDefaultMode : '');
     this.setData({
       [`batchRows[${idx}].catIndex`]: catIdx,
-      [`batchRows[${idx}].category`]: cat
+      [`batchRows[${idx}].category`]: cat,
+      [`batchRows[${idx}].itemPlaceholder`]: meta.itemPlaceholder,
+      [`batchRows[${idx}].amountPlaceholder`]: meta.amountPlaceholder
     });
   },
 

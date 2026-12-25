@@ -16,6 +16,9 @@
   let editDraftPhotos = [];
   let diaryDraft = { editingId: '', date: '', mood: '开心', title: '', content: '', photos: [] };
   let batchRows = [];
+  let batchDefaultCategory = 'diet';
+  let batchDefaultMode = '';
+  let batchDefaultItem = '';
   let syncInFlight = false;
   let syncDebounceTimer = null;
   let syncStatusText = '';
@@ -95,6 +98,7 @@
     btnCopyTable: document.getElementById('btnCopyTable'),
     btnExportCsv: document.getElementById('btnExportCsv'),
     batchModal: document.getElementById('batchModal'),
+    batchModalTitle: document.getElementById('batchModalTitle'),
     btnCloseBatch: document.getElementById('btnCloseBatch'),
     batchDate: document.getElementById('batchDate'),
     batchTextInput: document.getElementById('batchTextInput'),
@@ -1652,10 +1656,86 @@
     { id: 'other', label: '其他' }
   ];
 
-  function makeEmptyBatchRow(timeStr) {
+  const BATCH_DEFAULT_TEXT_PLACEHOLDER = '每行一条或连续输入，例如：\n08:00 喝配方奶 150ml\n10:30 喝水 40ml\n11:00 午睡到 12:30';
+
+  function getBatchPresetMeta(category, mode) {
+    const map = {
+      milk: {
+        shortLabel: '喝奶',
+        itemPlaceholder: '内容（如：配方奶、母乳）',
+        amountPlaceholder: '奶量（如：150ml）',
+        textPlaceholder: '每行一条或语音连着说，默认记「喝奶」：\n08:00 150ml\n11:30 母乳 120ml\n15:00 180ml'
+      },
+      meal: {
+        shortLabel: '吃饭/辅食',
+        itemPlaceholder: '内容（如：米饭、鸡蛋羹）',
+        amountPlaceholder: '食量（如：半碗、80g）',
+        textPlaceholder: '每行一条或语音连着说，默认记「吃饭/辅食」：\n08:30 米粉 半碗\n12:00 番茄炒蛋 1小碗'
+      },
+      diet: {
+        shortLabel: '饮食',
+        itemPlaceholder: '内容（如：配方奶/米饭）',
+        amountPlaceholder: '量（如：150ml/半碗）',
+        textPlaceholder: BATCH_DEFAULT_TEXT_PLACEHOLDER
+      },
+      water: {
+        shortLabel: '喝水',
+        itemPlaceholder: '内容（如：温开水、白开水）',
+        amountPlaceholder: '水量（如：30ml、50ml）',
+        textPlaceholder: '每行一条或语音连着说，默认记「喝水」：\n09:00 30ml\n11:30 50ml\n16:00 温水 40ml'
+      },
+      sleep: {
+        shortLabel: '睡觉',
+        itemPlaceholder: '内容（如：午睡、小睡、夜觉）',
+        amountPlaceholder: '时长（如：1小时、还在睡）',
+        textPlaceholder: '每行一条或语音连着说，默认记「睡觉」：\n09:30 45分钟\n13:30 到 15:00'
+      },
+      nightWake: {
+        shortLabel: '夜醒',
+        itemPlaceholder: '内容（如：夜醒哭闹、喝夜奶）',
+        amountPlaceholder: '时长/次数（如：15分钟、1次）',
+        textPlaceholder: '每行一条或语音连着说，默认记「夜醒」：\n01:30 10分钟\n04:00 喝奶 15分钟'
+      },
+      diaper: {
+        shortLabel: '拉撒',
+        itemPlaceholder: '内容（如：大便正常、小便）',
+        amountPlaceholder: '次数/分量（如：1次、较多）',
+        textPlaceholder: '每行一条或语音连着说，默认记「拉撒」：\n08:30 大便正常 1次\n11:00 小便 较多'
+      },
+      outdoor: {
+        shortLabel: '户外',
+        itemPlaceholder: '内容（如：公园散步、晒太阳）',
+        amountPlaceholder: '时长（如：30分钟、1小时）',
+        textPlaceholder: '每行一条或语音连着说，默认记「户外」：\n09:30 晒太阳 30分钟\n16:00 公园散步 1小时'
+      },
+      symptom: {
+        shortLabel: '体温/症状',
+        itemPlaceholder: '内容（如：发烧、咳嗽）',
+        amountPlaceholder: '体温/情况（如：38.5℃）',
+        textPlaceholder: '每行一条或语音连着说，默认记「体温/症状」：\n08:00 38.5℃\n12:00 咳嗽 37.6℃'
+      },
+      medicine: {
+        shortLabel: '吃药/护理',
+        itemPlaceholder: '内容（如：美林、益生菌）',
+        amountPlaceholder: '用量（如：5ml、1袋）',
+        textPlaceholder: '每行一条或语音连着说，默认记「吃药/护理」：\n08:00 美林 5ml\n14:00 益生菌 1袋'
+      }
+    };
+    if (mode && map[mode]) return map[mode];
+    if (category && map[category]) return map[category];
+    return {
+      shortLabel: '其他',
+      itemPlaceholder: '内容（如：洗澡、拍嗝）',
+      amountPlaceholder: '数量/备注（如：1次）',
+      textPlaceholder: BATCH_DEFAULT_TEXT_PLACEHOLDER
+    };
+  }
+
+  function makeEmptyBatchRow(timeStr, defaultCategory) {
+    const cat = defaultCategory || batchDefaultCategory || 'diet';
     return {
       date: '',
-      category: 'diet',
+      category: cat,
       time: timeStr || Parser.formatTimeHM(new Date()),
       endTime: '',
       durationMinutes: 0,
@@ -1667,7 +1747,9 @@
   }
 
   function renderBatchRows() {
-    els.batchRowsWrap.innerHTML = batchRows.map((row, idx) => `
+    els.batchRowsWrap.innerHTML = batchRows.map((row, idx) => {
+      const meta = getBatchPresetMeta(row.category, row.category === batchDefaultCategory ? batchDefaultMode : '');
+      return `
       <div class="batch-row-card" data-batch-idx="${idx}">
         <div class="batch-row-top">
           <strong style="color:#84726A">第${idx + 1}条</strong>
@@ -1678,11 +1760,12 @@
           ${batchRows.length > 1 ? `<button type="button" class="qa-link-btn muted" style="margin-left:auto;color:#DC2626" data-batch-del="${idx}">删</button>` : ''}
         </div>
         <div class="batch-row-inputs">
-          <input type="text" data-batch-field="item" data-batch-idx="${idx}" value="${escapeHtml(row.item)}" placeholder="内容（如：配方奶/米饭）" />
-          <input type="text" data-batch-field="amount" data-batch-idx="${idx}" value="${escapeHtml(row.amount)}" placeholder="量/时长（如：150ml/45分钟）" />
+          <input type="text" data-batch-field="item" data-batch-idx="${idx}" value="${escapeHtml(row.item)}" placeholder="${escapeHtml(meta.itemPlaceholder)}" />
+          <input type="text" data-batch-field="amount" data-batch-idx="${idx}" value="${escapeHtml(row.amount)}" placeholder="${escapeHtml(meta.amountPlaceholder)}" />
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function applyWebBatchTextParse(rawText) {
@@ -1693,7 +1776,9 @@
     }
     const parsed = Parser.parseUtterance(txt, {
       now: new Date(),
-      defaultDate: els.batchDate.value || selectedDate
+      defaultDate: els.batchDate.value || selectedDate,
+      defaultCategory: batchDefaultMode ? batchDefaultCategory : '',
+      defaultItem: batchDefaultMode ? batchDefaultItem : ''
     });
     if (!parsed.records || parsed.records.length === 0) {
       showToast('暂未拆出记录，可直接在下方手动填');
@@ -1718,11 +1803,24 @@
     return newRows.length;
   }
 
-  function openBatchModal() {
+  function openBatchModal(options) {
+    const opts = (options && options.category) ? options : {};
     const nowHM = Parser.formatTimeHM(new Date());
-    els.batchDate.value = selectedDate || Parser.formatDateYMD(new Date());
+    batchDefaultMode = opts.mode || '';
+    batchDefaultCategory = opts.category || 'diet';
+    batchDefaultItem = opts.defaultItem || '';
+    const meta = getBatchPresetMeta(batchDefaultCategory, batchDefaultMode);
+    if (els.batchModalTitle) {
+      els.batchModalTitle.textContent = batchDefaultMode
+        ? `📋 一次记多条 · 默认「${meta.shortLabel}」`
+        : '📋 一次记多条';
+    }
+    els.batchTextInput.placeholder = batchDefaultMode ? meta.textPlaceholder : BATCH_DEFAULT_TEXT_PLACEHOLDER;
+    els.batchDate.value = opts.baseDate || selectedDate || Parser.formatDateYMD(new Date());
     els.batchTextInput.value = '';
-    batchRows = [makeEmptyBatchRow(nowHM), makeEmptyBatchRow(nowHM)];
+    batchRows = Array.isArray(opts.initialRows) && opts.initialRows.length
+      ? opts.initialRows
+      : [makeEmptyBatchRow(nowHM, batchDefaultCategory), makeEmptyBatchRow(nowHM, batchDefaultCategory)];
     renderBatchRows();
     els.batchModal.classList.remove('hidden');
   }
@@ -2026,6 +2124,7 @@
     els.btnQuickToBatch.addEventListener('click', () => {
       const cfg = QUICK_CONFIG[quickAddMode];
       const baseDate = els.qaDate.value || selectedDate || Parser.formatDateYMD(new Date());
+      const targetCat = cfg ? cfg.category : 'diet';
       const rows = [];
       if (cfg) {
         const rec = buildQuickAddRecordFromDraft(cfg);
@@ -2041,13 +2140,15 @@
           isNewFood: Boolean(rec.isNewFood)
         });
       }
-      rows.push(makeEmptyBatchRow(Parser.formatTimeHM(new Date())));
+      rows.push(makeEmptyBatchRow(Parser.formatTimeHM(new Date()), targetCat));
       els.quickAddModal.classList.add('hidden');
-      els.batchDate.value = baseDate;
-      els.batchTextInput.value = '';
-      batchRows = rows;
-      renderBatchRows();
-      els.batchModal.classList.remove('hidden');
+      openBatchModal({
+        mode: quickAddMode || '',
+        category: targetCat,
+        defaultItem: cfg ? (cfg.defaultItem || '') : '',
+        baseDate,
+        initialRows: rows
+      });
     });
     els.btnCloseQuickAdd.addEventListener('click', () => els.quickAddModal.classList.add('hidden'));
     els.quickAddModal.addEventListener('click', (e) => {
@@ -2227,14 +2328,14 @@
     });
 
     els.btnLoadSample.addEventListener('click', loadTwoDaySample);
-    els.btnOpenBatch.addEventListener('click', openBatchModal);
+    els.btnOpenBatch.addEventListener('click', () => openBatchModal());
     els.btnCloseBatch.addEventListener('click', () => els.batchModal.classList.add('hidden'));
     els.batchModal.addEventListener('click', (e) => {
       if (e.target === els.batchModal) els.batchModal.classList.add('hidden');
     });
     els.btnParseBatchText.addEventListener('click', () => applyWebBatchTextParse(els.batchTextInput.value));
     els.btnAddBatchRow.addEventListener('click', () => {
-      batchRows.push(makeEmptyBatchRow(Parser.formatTimeHM(new Date())));
+      batchRows.push(makeEmptyBatchRow(Parser.formatTimeHM(new Date()), batchDefaultCategory));
       renderBatchRows();
     });
     els.batchRowsWrap.addEventListener('click', (e) => {
@@ -2242,7 +2343,7 @@
       if (del) {
         const idx = Number(del.getAttribute('data-batch-del'));
         batchRows = batchRows.filter((_, i) => i !== idx);
-        if (batchRows.length === 0) batchRows = [makeEmptyBatchRow()];
+        if (batchRows.length === 0) batchRows = [makeEmptyBatchRow('', batchDefaultCategory)];
         renderBatchRows();
       }
     });
@@ -2254,7 +2355,10 @@
     els.batchRowsWrap.addEventListener('change', (e) => {
       const field = e.target.getAttribute('data-batch-field');
       const idx = Number(e.target.getAttribute('data-batch-idx'));
-      if (field && batchRows[idx]) batchRows[idx][field] = e.target.value;
+      if (field && batchRows[idx]) {
+        batchRows[idx][field] = e.target.value;
+        if (field === 'category') renderBatchRows();
+      }
     });
     els.btnConfirmBatchSave.addEventListener('click', () => {
       if (els.batchTextInput.value.trim()) {
@@ -2668,8 +2772,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v12')) {
-          sessionStorage.setItem('sw_reloaded_v12', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v13')) {
+          sessionStorage.setItem('sw_reloaded_v13', '1');
           window.location.reload();
         }
       });
