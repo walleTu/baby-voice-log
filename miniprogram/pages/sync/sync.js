@@ -35,6 +35,8 @@ Page({
     const s = st.settings || {};
     const cs = s.cloudSync || {};
     const reqSet = new Set(s.requiredCategories || ['diet', 'water', 'sleep']);
+    this._draftFamilyCode = cs.familyCode || '';
+    this._draftEnvId = cs.envId || '';
     this.setData({
       cloudForm: {
         enabled: Boolean(cs.enabled),
@@ -174,15 +176,61 @@ Page({
   },
 
   onToggleGuide() { this.setData({ showCloudGuide: !this.data.showCloudGuide }); },
-  onInputEnvId(e) { this.setData({ 'cloudForm.envId': e.detail.value.trim() }); },
-  onInputFamilyCode(e) { this.setData({ 'cloudForm.familyCode': e.detail.value.trim() }); },
+
+  onInputEnvId(e) {
+    const val = String((e && e.detail && e.detail.value) || '');
+    this._draftEnvId = val;
+    const trimmed = val.trim();
+    this.data.cloudForm.envId = trimmed;
+    Storage.updateSettings({ cloudSync: { envId: trimmed } });
+  },
+
+  onBlurEnvId(e) {
+    const val = String((e && e.detail && e.detail.value) || this._draftEnvId || '').trim();
+    this._draftEnvId = val;
+    this.setData({ 'cloudForm.envId': val });
+    Storage.updateSettings({ cloudSync: { envId: val } });
+  },
+
+  onInputFamilyCode(e) {
+    const val = String((e && e.detail && e.detail.value) || '');
+    this._draftFamilyCode = val;
+    const trimmed = val.trim();
+    this.data.cloudForm.familyCode = trimmed;
+    Storage.updateSettings({ cloudSync: { familyCode: trimmed } });
+  },
+
+  onBlurFamilyCode(e) {
+    const val = String((e && e.detail && e.detail.value) || this._draftFamilyCode || '').trim();
+    this._draftFamilyCode = val;
+    this.setData({ 'cloudForm.familyCode': val });
+    Storage.updateSettings({ cloudSync: { familyCode: val } });
+  },
+
+  onSaveFamilyCodeOnly() {
+    const val = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
+    if (!val) {
+      wx.showToast({ title: '请先输入同步暗号（或点“随机”）', icon: 'none' });
+      return;
+    }
+    this._draftFamilyCode = val;
+    this.setData({ 'cloudForm.familyCode': val });
+    Storage.updateSettings({ cloudSync: { familyCode: val } });
+    wx.showToast({ title: `暗号已保存：${val}`, icon: 'success' });
+  },
 
   onCloudSwitchChange(e) {
     const nextEnabled = Boolean(e && e.detail && e.detail.value);
     if (!nextEnabled) {
       this.disableCloudSyncNow();
     } else {
-      this.setData({ 'cloudForm.enabled': true });
+      const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
+      if (!code) {
+        this.setData({ 'cloudForm.enabled': false });
+        wx.showToast({ title: '请先输入同步暗号（或点“随机”）', icon: 'none' });
+        return;
+      }
+      this.setData({ 'cloudForm.enabled': true, 'cloudForm.familyCode': code });
       this.onSaveAndSyncCloud();
     }
   },
@@ -199,7 +247,9 @@ Page({
   },
 
   disableCloudSyncNow() {
-    const form = Object.assign({}, this.data.cloudForm, { enabled: false });
+    const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
+    const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
+    const form = Object.assign({}, this.data.cloudForm, { enabled: false, familyCode: code, envId });
     this.setData({
       cloudForm: form,
       cloudStatusOk: true,
@@ -216,29 +266,46 @@ Page({
 
   onGenFamilyCode() {
     const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-    this.setData({ 'cloudForm.familyCode': `BABY-${rand}` });
+    const code = `BABY-${rand}`;
+    this._draftFamilyCode = code;
+    this.setData({ 'cloudForm.familyCode': code });
+    Storage.updateSettings({ cloudSync: { familyCode: code } });
+    wx.showToast({ title: `已生成并保存：${code}`, icon: 'none' });
   },
 
   async onTestCloud() {
+    const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
+    const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
+    const form = Object.assign({}, this.data.cloudForm, { familyCode: code, envId });
+    this.setData({ cloudForm: form });
+    Storage.updateSettings({ cloudSync: form });
     const app = getApp();
-    if (this.data.cloudForm.envId && typeof wx !== 'undefined' && wx.cloud) {
+    if (form.envId && typeof wx !== 'undefined' && wx.cloud) {
       try {
-        wx.cloud.init({ env: this.data.cloudForm.envId, traceUser: true });
+        wx.cloud.init({ env: form.envId, traceUser: true });
       } catch (_err) {}
     } else if (app) {
       app.initCloud();
     }
-    const res = await Cloud.testCloudConnection(this.data.cloudForm);
+    const res = await Cloud.testCloudConnection(form);
     this.setData({ cloudStatusOk: res.ok, cloudStatusMsg: res.message });
   },
 
   async onSaveAndSyncCloud() {
-    const form = Object.assign({}, this.data.cloudForm);
-    if (!form.familyCode) {
-      const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-      form.familyCode = `BABY-${rand}`;
+    const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
+    const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
+    if (!code) {
+      this.setData({ 'cloudForm.enabled': false });
+      wx.showToast({ title: '请先输入同步暗号（或点“随机”）', icon: 'none' });
+      return;
     }
-    form.enabled = true;
+    const form = Object.assign({}, this.data.cloudForm, {
+      familyCode: code,
+      envId,
+      enabled: true
+    });
+    this._draftFamilyCode = code;
+    this._draftEnvId = envId;
     this.setData({ cloudForm: form });
     Storage.updateSettings({ cloudSync: form });
 
@@ -259,9 +326,10 @@ Page({
   },
 
   onShareAppMessage() {
-    const cs = this.data.cloudForm;
-    const query = cs.familyCode
-      ? `?familyCode=${encodeURIComponent(cs.familyCode)}&envId=${encodeURIComponent(cs.envId || '')}&cloudEnabled=${cs.enabled ? '1' : '0'}`
+    const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
+    const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
+    const query = code
+      ? `?familyCode=${encodeURIComponent(code)}&envId=${encodeURIComponent(envId)}&cloudEnabled=${this.data.cloudForm.enabled ? '1' : '0'}`
       : '';
     return {
       title: `${this.data.babyName || '宝宝'}的日常与日记本`,

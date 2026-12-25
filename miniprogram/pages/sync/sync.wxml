@@ -34,9 +34,10 @@
 
     <!-- 自动同步常用区 -->
     <view class="field">
-      <text class="lbl">家庭同步暗号（家人填一样的即可自动互通）</text>
+      <text class="lbl">家庭同步暗号（输入后自动保存，家人填一样的即可互通）</text>
       <view class="paste-row">
-        <input class="paste-input" value="{{cloudForm.familyCode}}" bindinput="onInputFamilyCode" placeholder="如：BABY-2026" />
+        <input class="paste-input" value="{{cloudForm.familyCode}}" bindinput="onInputFamilyCode" bindblur="onBlurFamilyCode" bindconfirm="onSaveFamilyCodeOnly" placeholder="如：TU-2026" />
+        <view class="btn-secondary rand-btn" bindtap="onSaveFamilyCodeOnly">保存</view>
         <view class="btn-secondary rand-btn" bindtap="onGenFamilyCode">随机</view>
       </view>
     </view>
@@ -61,7 +62,7 @@
       <view>2. 在「文档型数据库」新建两个表：baby_sync_records 和 baby_sync_diaries（保持默认权限“读取全部数据，修改本人数据”即可，双方均可互改）。</view>
       <view>3. 如果有多个环境才需填写下方编号，只开了一个留空即可：</view>
       <view class="field" style="margin-top:8rpx; margin-bottom:8rpx;">
-        <input class="ipt" value="{{cloudForm.envId}}" bindinput="onInputEnvId" placeholder="环境 ID（通常留空即可）" />
+        <input class="ipt" value="{{cloudForm.envId}}" bindinput="onInputEnvId" bindblur="onBlurEnvId" placeholder="环境 ID（通常留空即可）" />
       </view>
       <view class="btn-secondary" style="text-align:center;" bindtap="onTestCloud">测试云端连接</view>
     </view>
