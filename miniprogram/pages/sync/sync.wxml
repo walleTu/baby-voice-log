@@ -58,7 +58,7 @@
     <view class="guide-toggle" bindtap="onToggleGuide">{{showCloudGuide ? '收起首次开通指引 ▲' : '⚙️ 首次使用自动同步？点这里看开通配置 ▼'}}</view>
     <view wx:if="{{showCloudGuide}}" class="guide-box">
       <view>1. 在微信开发者工具顶部点「云开发」开通免费版（已开通可忽略）。</view>
-      <view>2. 在数据库新建两个表：baby_sync_records 和 baby_sync_diaries，并开启读写权限。</view>
+      <view>2. 在「文档型数据库」新建两个表：baby_sync_records 和 baby_sync_diaries（保持默认权限“读取全部数据，修改本人数据”即可，双方均可互改）。</view>
       <view>3. 如果有多个环境才需填写下方编号，只开了一个留空即可：</view>
       <view class="field" style="margin-top:8rpx; margin-bottom:8rpx;">
         <input class="ipt" value="{{cloudForm.envId}}" bindinput="onInputEnvId" placeholder="环境 ID（通常留空即可）" />

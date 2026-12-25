@@ -432,6 +432,120 @@ async function runCloudTests() {
 
   passed += 1;
   console.log('PASS: 各类别快捷弹窗「一次记多条」默认类型批量拆解');
+
+  // 严格模拟微信云开发默认权限“读取全部数据，修改本人数据”下的双账号互改/互删
+  {
+    const sharedDb = { baby_sync_records: {}, baby_sync_diaries: {} };
+    const makeOwnerScopedWx = (openid) => ({
+      cloud: {
+        database() {
+          return {
+            collection(name) {
+              const bucket = sharedDb[name];
+              return {
+                limit() { return { get: async () => ({ data: Object.values(bucket).slice(0, 1) }) }; },
+                where(q) {
+                  return {
+                    skip(s) {
+                      return {
+                        limit(l) {
+                          return {
+                            get: async () => ({
+                              data: Object.values(bucket)
+                                .filter((d) => !q.familyCode || d.familyCode === q.familyCode)
+                                .slice(s, s + l)
+                            })
+                          };
+                        }
+                      };
+                    }
+                  };
+                },
+                doc(id) {
+                  return {
+                    get: async () => {
+                      if (!bucket[id]) throw new Error('not found');
+                      return { data: bucket[id] };
+                    },
+                    update: async ({ data }) => {
+                      if (!bucket[id]) throw new Error('not found');
+                      if (bucket[id]._openid !== openid) {
+                        return { stats: { updated: 0 } }; // 严格模拟不能修改他人文档
+                      }
+                      bucket[id] = Object.assign({}, bucket[id], data);
+                      return { stats: { updated: 1 } };
+                    }
+                  };
+                },
+                add: async ({ data }) => {
+                  const id = data._id || `doc_${Date.now()}`;
+                  if (bucket[id]) throw new Error('duplicate id');
+                  bucket[id] = Object.assign({ _openid: openid }, data, { _id: id });
+                  return { _id: id };
+                }
+              };
+            }
+          };
+        }
+      }
+    });
+
+    const cfg = { enabled: true, envId: 'walletu', familyCode: 'TU-2026' };
+    const dadWx = makeOwnerScopedWx('openid_dad');
+    const momWx = makeOwnerScopedWx('openid_mom');
+    const dadStore = createMockStorage();
+    const momStore = createMockStorage();
+
+    // 1) 爸爸记了一条“还在睡”并同步
+    Storage.addRecords([{
+      id: 'sleep_shared_1',
+      date: '2026-12-25',
+      time: '13:00',
+      category: 'sleep',
+      item: '午睡',
+      amount: '',
+      inProgress: true,
+      createdAt: '2026-12-25T13:00:00.000Z',
+      updatedAt: '2026-12-25T13:00:00.000Z'
+    }], dadStore);
+    const r1 = await Cloud.syncAllWithCloud(cfg, dadStore, dadWx);
+    assert.strictEqual(r1.ok, true);
+
+    // 2) 妈妈拉取同步 -> 看到爸爸的“还在睡”
+    const r2 = await Cloud.syncAllWithCloud(cfg, momStore, momWx);
+    assert.strictEqual(r2.ok, true);
+    assert.strictEqual(Storage.loadState(momStore).records[0].inProgress, true);
+
+    // 3) 妈妈在默认权限下修改爸爸这条记录为“14:30醒了” -> 自动落入本人覆盖文档
+    const momState = Storage.loadState(momStore);
+    momState.records[0].inProgress = false;
+    momState.records[0].endTime = '14:30';
+    momState.records[0].durationMinutes = 90;
+    momState.records[0].amount = '1小时30分钟';
+    momState.records[0].updatedAt = '2026-12-25T14:30:00.000Z';
+    Storage.saveState(momState, momStore);
+    const r3 = await Cloud.syncAllWithCloud(cfg, momStore, momWx);
+    assert.strictEqual(r3.ok, true);
+
+    // 4) 爸爸再次同步 -> 看到妈妈修改后的“1小时30分钟”
+    const r4 = await Cloud.syncAllWithCloud(cfg, dadStore, dadWx);
+    assert.strictEqual(r4.ok, true);
+    const dadRec = Storage.loadState(dadStore).records[0];
+    assert.strictEqual(dadRec.inProgress, false);
+    assert.strictEqual(dadRec.amount, '1小时30分钟');
+
+    // 5) 妈妈删除爸爸创建的记录 -> 爸爸同步后同样消失
+    Storage.deleteRecord('sleep_shared_1', momStore);
+    const momDelState = Storage.loadState(momStore);
+    momDelState.deletedRecords.sleep_shared_1 = '2026-12-25T15:00:00.000Z';
+    Storage.saveState(momDelState, momStore);
+    await Cloud.syncAllWithCloud(cfg, momStore, momWx);
+    await Cloud.syncAllWithCloud(cfg, dadStore, dadWx);
+    assert.strictEqual(Storage.loadState(dadStore).records.length, 0);
+  }
+
+  passed += 1;
+  console.log('PASS: 微信云默认权限（读取全部、仅改本人）下的双账号互改与互删同步');
   console.log(`\n小程序核心模块共通过 ${passed} 项测试`);
 }
 

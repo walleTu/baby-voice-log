@@ -33,19 +33,62 @@ async function fetchAllByFamily(col, familyCode) {
   return all;
 }
 
-async function upsertDoc(col, docId, data) {
+function getOrCreateWriterId(localState, customStorage) {
+  const existing = localState && localState.settings && localState.settings.cloudWriterId;
+  if (existing) return existing;
+  const generated = `u_${Math.random().toString(36).slice(2, 8)}`;
+  if (localState && localState.settings) {
+    localState.settings.cloudWriterId = generated;
+    Storage.saveState(localState, customStorage);
+  }
+  return generated;
+}
+
+function reduceLatestRemoteRows(rows, idField) {
+  const map = {};
+  (rows || []).forEach((row) => {
+    const id = row[idField] || row._id;
+    if (!id) return;
+    const prev = map[id];
+    const nextUpd = String(row.updatedAt || '');
+    const prevUpd = prev ? String(prev.updatedAt || '') : '';
+    if (!prev || nextUpd > prevUpd || (nextUpd === prevUpd && row.deleted && !prev.deleted)) {
+      map[id] = row;
+    }
+  });
+  return map;
+}
+
+async function upsertSingleDoc(col, docId, data) {
+  let exists = false;
   try {
     const existing = await col.doc(docId).get();
-    if (existing && existing.data) {
-      await col.doc(docId).update({ data });
-      return;
-    }
+    exists = Boolean(existing && existing.data);
   } catch (_err) {
-    // doc 不存在时走 add
+    exists = false;
+  }
+  if (exists) {
+    const res = await col.doc(docId).update({ data });
+    if (res && res.stats && res.stats.updated === 0) {
+      return false;
+    }
+    return true;
   }
   await col.add({
     data: Object.assign({ _id: docId }, data)
   });
+  return true;
+}
+
+async function upsertDoc(col, primaryDocId, data, writerId) {
+  try {
+    const ok = await upsertSingleDoc(col, primaryDocId, data);
+    if (ok) return;
+  } catch (_err) {
+    // 默认权限“读取全部数据，修改本人数据”下，修改另一半创建的记录会触发无权或 updated=0
+  }
+  const fallbackId = `${primaryDocId}__${writerId || 'u'}`;
+  await upsertSingleDoc(col, fallbackId, data);
 }
 
 async function uploadPendingPhotosForItem(item, kind, familyCode, wxRef) {
@@ -160,7 +203,7 @@ async function testCloudConnection(cloudCfg, customWx) {
     if (/not exist|collection/i.test(msg)) {
       return {
         ok: false,
-        message: '已连上云开发，但缺少数据集合。请在云开发控制台数据库新建 baby_sync_records 和 baby_sync_diaries 两个集合（测试阶段可用所有用户可读写）。'
+        message: '已连上云开发，但缺少数据集合。请在云开发控制台「文档型数据库」新建 baby_sync_records 和 baby_sync_diaries（保持默认权限“读取全部数据，修改本人数据”即可）。'
       };
     }
     return { ok: false, message: `连接云开发失败：${msg || '请检查环境 ID 和网络'}` };
@@ -183,16 +226,14 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
   const diaryCol = db.collection(DIARY_COLLECTION);
 
   try {
-    // 1. 拉取并合并日常记录
+    // 1. 拉取并合并日常记录（同一条记录如被家人跨账号编辑产生多版本，自动按最新更新时间合并）
     const remoteRecRows = await fetchAllByFamily(recCol, familyCode);
-    const remoteRecMap = {};
+    const remoteRecMap = reduceLatestRemoteRows(remoteRecRows, 'recordId');
     const incomingRecs = [];
     const incomingDelRecs = {};
 
-    remoteRecRows.forEach((row) => {
-      const id = row.recordId || row._id;
-      if (!id) return;
-      remoteRecMap[id] = row;
+    Object.keys(remoteRecMap).forEach((id) => {
+      const row = remoteRecMap[id];
       if (row.deleted) {
         incomingDelRecs[id] = row.updatedAt || new Date().toISOString();
       } else if (row.payload) {
@@ -207,14 +248,12 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
 
     // 2. 拉取并合并宝宝日记
     const remoteDiaryRows = await fetchAllByFamily(diaryCol, familyCode);
-    const remoteDiaryMap = {};
+    const remoteDiaryMap = reduceLatestRemoteRows(remoteDiaryRows, 'diaryId');
     const incomingDiaries = [];
     const incomingDelDiaries = {};
 
-    remoteDiaryRows.forEach((row) => {
-      const id = row.diaryId || row._id;
-      if (!id) return;
-      remoteDiaryMap[id] = row;
+    Object.keys(remoteDiaryMap).forEach((id) => {
+      const row = remoteDiaryMap[id];
       if (row.deleted) {
         incomingDelDiaries[id] = row.updatedAt || new Date().toISOString();
       } else if (row.payload) {
@@ -227,6 +266,7 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
 
     const diaryMerge = Storage.mergeDiaries(incomingDiaries, incomingDelDiaries, customStorage);
     const localState = diaryMerge.state;
+    const writerId = getOrCreateWriterId(localState, customStorage);
 
     // 3. 把云端拉来的新照片缓存到本地（这样以后即使停用云端，照片也全留在手机本地）
     let photosCached = 0;
@@ -294,7 +334,7 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           payload: buildRecordCloudPayload(rec, rec.cloudPhotos),
           updatedAt: rec.updatedAt || rec.createdAt || new Date().toISOString(),
           deleted: false
-        });
+        }, writerId);
         pushedCount += 1;
       }
     }
@@ -311,7 +351,7 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           payload: null,
           updatedAt: delAt,
           deleted: true
-        });
+        }, writerId);
         pushedCount += 1;
       }
     }
@@ -355,7 +395,7 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           },
           updatedAt: d.updatedAt || d.createdAt || new Date().toISOString(),
           deleted: false
-        });
+        }, writerId);
         pushedCount += 1;
       }
     }
@@ -372,7 +412,7 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           payload: null,
           updatedAt: delAt,
           deleted: true
-        });
+        }, writerId);
         pushedCount += 1;
       }
     }
