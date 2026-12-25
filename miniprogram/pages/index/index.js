@@ -1101,9 +1101,7 @@ Page({
     });
   },
 
-  onConfirmQuickAdd() {
-    const cfg = QUICK_CONFIG[this.data.quickAddMode];
-    if (!cfg) return;
+  buildQuickAddRecord(cfg) {
     const date = this.data.qaDate || this.data.selectedDate;
     const time = this.data.qaTime || Parser.formatTimeHM(new Date());
     const record = {
@@ -1151,12 +1149,74 @@ Page({
       record.amount = normalizeQuickAmount(cfg, this.data.qaAmount);
       if (cfg.supportNewFood) record.isNewFood = this.data.qaNewFood;
     }
+    return record;
+  },
 
+  saveQuickAdd(keepOpen) {
+    const cfg = QUICK_CONFIG[this.data.quickAddMode];
+    if (!cfg) return;
+    const record = this.buildQuickAddRecord(cfg);
     Storage.addRecords([record]);
     this.activeSupplementId = null;
-    this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '', selectedDate: date });
+    if (keepOpen) {
+      this.setData({
+        qaNote: '',
+        qaPhotos: [],
+        qaNewFood: false,
+        selectedDate: record.date,
+        qaLastRepeat: {
+          record,
+          label: `${record.item}${record.amount ? ' · ' + record.amount : ''}`
+        }
+      });
+      this.syncAfterChange();
+      wx.showToast({ title: `已记入 ${record.item}，可继续下一笔`, icon: 'success' });
+      return;
+    }
+    this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '', selectedDate: record.date });
     this.syncAfterChange();
     wx.showToast({ title: '已记入表格', icon: 'success' });
+  },
+
+  onConfirmQuickAdd() {
+    this.saveQuickAdd(false);
+  },
+
+  onConfirmQuickAddAndNext() {
+    this.saveQuickAdd(true);
+  },
+
+  onSwitchQuickToBatch() {
+    const cfg = QUICK_CONFIG[this.data.quickAddMode];
+    const baseDate = this.data.qaDate || this.data.selectedDate || Parser.formatDateYMD(new Date());
+    const rows = [];
+    if (cfg) {
+      const rec = this.buildQuickAddRecord(cfg);
+      const catIdx = Math.max(0, CATEGORY_OPTIONS.findIndex((c) => c.id === rec.category));
+      rows.push({
+        uid: `br_${Date.now()}_0`,
+        date: rec.date || '',
+        catIndex: catIdx,
+        category: rec.category,
+        time: rec.time || Parser.formatTimeHM(new Date()),
+        endTime: rec.endTime || '',
+        durationMinutes: Number(rec.durationMinutes) || 0,
+        item: rec.item || '',
+        amount: rec.amount || (rec.inProgress ? '还在睡(计时)' : ''),
+        inProgress: Boolean(rec.inProgress),
+        isNewFood: Boolean(rec.isNewFood)
+      });
+    }
+    rows.push(this.createEmptyBatchRow(Parser.formatTimeHM(new Date())));
+    this.setData({
+      showQuickAdd: false,
+      qaManageMode: false,
+      qaAddingField: '',
+      showBatch: true,
+      batchDate: baseDate,
+      batchText: '',
+      batchRows: rows
+    });
   },
 
   /* ---------- 编辑记录 ---------- */

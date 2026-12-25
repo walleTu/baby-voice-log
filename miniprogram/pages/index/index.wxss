@@ -281,6 +281,7 @@
 
 .table-ops {
   display: flex;
+  flex-wrap: wrap;
   gap: 10rpx;
 }
 
@@ -678,6 +679,28 @@
   font-size: 32rpx;
   color: #84726A;
   padding: 8rpx;
+}
+
+.modal-head-right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.modal-batch-pill {
+  background: #FFF2EA;
+  border: 2rpx solid #FFAD94;
+  color: #E85E3D;
+  font-size: 22rpx;
+  font-weight: 700;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+}
+
+.qa-footer-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 14rpx;
 }
 
 .two-col {

@@ -124,6 +124,8 @@
     qaModeSwitchBar: document.getElementById('qaModeSwitchBar'),
     qaRepeatBar: document.getElementById('qaRepeatBar'),
     qaDynamicBody: document.getElementById('qaDynamicBody'),
+    btnQuickToBatch: document.getElementById('btnQuickToBatch'),
+    btnQuickAddContinue: document.getElementById('btnQuickAddContinue'),
     btnConfirmQuickAdd: document.getElementById('btnConfirmQuickAdd'),
     editModal: document.getElementById('editModal'),
     btnCloseEdit: document.getElementById('btnCloseEdit'),
@@ -1245,9 +1247,7 @@
     return total;
   }
 
-  function submitQuickAdd() {
-    const cfg = QUICK_CONFIG[quickAddMode];
-    if (!cfg) return;
+  function buildQuickAddRecordFromDraft(cfg) {
     const date = els.qaDate.value || selectedDate;
     const time = els.qaTime.value || Parser.formatTimeHM(new Date());
     const itemEl = document.getElementById('qaCustomItem');
@@ -1305,10 +1305,32 @@
         record.isNewFood = Boolean(newFoodCheck && newFoodCheck.checked);
       }
     }
+    return record;
+  }
+
+  function submitQuickAdd(keepOpen) {
+    const cfg = QUICK_CONFIG[quickAddMode];
+    if (!cfg) return;
+    const record = buildQuickAddRecordFromDraft(cfg);
 
     Storage.addRecords([record]);
-    selectedDate = date;
+    selectedDate = record.date;
     activeSupplementRecordId = null;
+    if (keepOpen) {
+      quickAddDraft.note = '';
+      quickAddDraft.photos = [];
+      quickAddDraft.isNewFood = false;
+      els.qaRepeatBar.classList.remove('hidden');
+      els.qaRepeatBar.innerHTML = `
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">上次：${escapeHtml(record.item)}${record.amount ? ` · ${escapeHtml(record.amount)}` : ''}</span>
+        <button type="button" id="btnRepeatModeLast" class="qa-repeat-btn">↻ 照着再记一笔</button>
+      `;
+      renderQuickAddBody();
+      renderAll();
+      scheduleCloudSync();
+      showToast(`已记入：${record.item}，可继续记下一条`);
+      return;
+    }
     els.quickAddModal.classList.add('hidden');
     renderAll();
     scheduleCloudSync();
@@ -1999,7 +2021,34 @@
       }
     });
 
-    els.btnConfirmQuickAdd.addEventListener('click', submitQuickAdd);
+    els.btnConfirmQuickAdd.addEventListener('click', () => submitQuickAdd(false));
+    els.btnQuickAddContinue.addEventListener('click', () => submitQuickAdd(true));
+    els.btnQuickToBatch.addEventListener('click', () => {
+      const cfg = QUICK_CONFIG[quickAddMode];
+      const baseDate = els.qaDate.value || selectedDate || Parser.formatDateYMD(new Date());
+      const rows = [];
+      if (cfg) {
+        const rec = buildQuickAddRecordFromDraft(cfg);
+        rows.push({
+          date: rec.date || '',
+          category: rec.category,
+          time: rec.time || Parser.formatTimeHM(new Date()),
+          endTime: rec.endTime || '',
+          durationMinutes: Number(rec.durationMinutes) || 0,
+          item: rec.item || '',
+          amount: rec.amount || (rec.inProgress ? '还在睡(计时)' : ''),
+          inProgress: Boolean(rec.inProgress),
+          isNewFood: Boolean(rec.isNewFood)
+        });
+      }
+      rows.push(makeEmptyBatchRow(Parser.formatTimeHM(new Date())));
+      els.quickAddModal.classList.add('hidden');
+      els.batchDate.value = baseDate;
+      els.batchTextInput.value = '';
+      batchRows = rows;
+      renderBatchRows();
+      els.batchModal.classList.remove('hidden');
+    });
     els.btnCloseQuickAdd.addEventListener('click', () => els.quickAddModal.classList.add('hidden'));
     els.quickAddModal.addEventListener('click', (e) => {
       if (e.target === els.quickAddModal) els.quickAddModal.classList.add('hidden');
@@ -2619,8 +2668,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v11')) {
-          sessionStorage.setItem('sw_reloaded_v11', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v12')) {
+          sessionStorage.setItem('sw_reloaded_v12', '1');
           window.location.reload();
         }
       });

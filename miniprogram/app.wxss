@@ -111,6 +111,8 @@ view, text, input, textarea, button, scroll-view {
   color: #3B2F2A;
   margin-bottom: 14rpx;
   display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
   align-items: center;
   justify-content: space-between;
 }
