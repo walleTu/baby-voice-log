@@ -370,6 +370,34 @@ async function runCloudTests() {
 
   passed += 1;
   console.log('PASS: 交接倒计时、一键同上、异常照片留存与48小时体温走势');
+
+  // 一次输入多条 & 连续无停顿语音拆解验证
+  {
+    const rVoice = Parser.parseUtterance('早上8点喝奶150ml 10点喝水50ml 12点吃米饭半碗', { now: NOW });
+    assert.strictEqual(rVoice.records.length, 3);
+    assert.strictEqual(rVoice.records[1].category, 'water');
+    assert.strictEqual(rVoice.records[2].item, '米饭');
+
+    const rChain = Parser.parseUtterance('早上9点发烧38度5喂美林5ml下午2点大便一次', { now: NOW });
+    assert.strictEqual(rChain.records.length, 3);
+    assert.strictEqual(rChain.records[0].temperature, 38.5);
+    assert.strictEqual(rChain.records[1].category, 'medicine');
+    assert.strictEqual(rChain.records[2].category, 'diaper');
+
+    const rLines = Parser.parseUtterance(
+      '昨天晚上8点喝奶150ml\n今天10:30 温开水 40ml\n11:00 午睡到 12:30\n12:00 番茄炒蛋 半碗',
+      { now: NOW }
+    );
+    assert.strictEqual(rLines.records.length, 4);
+    assert.strictEqual(rLines.records[0].date, '2026-12-22');
+    assert.strictEqual(rLines.records[1].date, '2026-12-23');
+    assert.strictEqual(rLines.records[2].endTime, '12:30');
+    assert.strictEqual(rLines.records[2].durationMinutes, 90);
+    assert.strictEqual(rLines.records[3].item, '番茄炒蛋');
+  }
+
+  passed += 1;
+  console.log('PASS: 多条一次输入（无标点连贯语音 + 多行跨天批量拆解）');
   console.log(`\n小程序核心模块共通过 ${passed} 项测试`);
 }
 

@@ -15,6 +15,7 @@
   let quickAddDraft = {};
   let editDraftPhotos = [];
   let diaryDraft = { editingId: '', date: '', mood: '开心', title: '', content: '', photos: [] };
+  let batchRows = [];
   let syncInFlight = false;
   let syncDebounceTimer = null;
   let syncStatusText = '';
@@ -89,9 +90,18 @@
     emptyDailyState: document.getElementById('emptyDailyState'),
     emptyOverviewState: document.getElementById('emptyOverviewState'),
     btnLoadSample: document.getElementById('btnLoadSample'),
+    btnOpenBatch: document.getElementById('btnOpenBatch'),
     btnSpeakSummary: document.getElementById('btnSpeakSummary'),
     btnCopyTable: document.getElementById('btnCopyTable'),
     btnExportCsv: document.getElementById('btnExportCsv'),
+    batchModal: document.getElementById('batchModal'),
+    btnCloseBatch: document.getElementById('btnCloseBatch'),
+    batchDate: document.getElementById('batchDate'),
+    batchTextInput: document.getElementById('batchTextInput'),
+    btnParseBatchText: document.getElementById('btnParseBatchText'),
+    btnAddBatchRow: document.getElementById('btnAddBatchRow'),
+    batchRowsWrap: document.getElementById('batchRowsWrap'),
+    btnConfirmBatchSave: document.getElementById('btnConfirmBatchSave'),
     traceRangeLabel: document.getElementById('traceRangeLabel'),
     btnCopyDoctorReport: document.getElementById('btnCopyDoctorReport'),
     traceAlertsBox: document.getElementById('traceAlertsBox'),
@@ -1315,8 +1325,9 @@
     }
 
     const voiceOn = appState.settings.voicePromptEnabled !== false;
+    const preParsed = Parser.parseUtterance(text, { now: new Date(), defaultDate: selectedDate });
 
-    if (activeSupplementRecordId) {
+    if (activeSupplementRecordId && preParsed.records.length < 2) {
       const currentTarget = appState.records.find((r) => r.id === activeSupplementRecordId);
       if (currentTarget) {
         const beforeSig = JSON.stringify({
@@ -1373,9 +1384,9 @@
       }
     }
 
-    const parsed = Parser.parseUtterance(text, { now: new Date(), defaultDate: selectedDate });
+    const parsed = preParsed;
     if (parsed.unrecognized || parsed.records.length === 0) {
-      showToast('没有听出宝宝日常或症状信息，也可以直接点上方快捷标签录入');
+      showToast('没有听出宝宝日常或症状信息，也可点“+ 记多条”或快捷标签录入');
       return;
     }
 
@@ -1400,9 +1411,13 @@
       const summary = Storage.summarizeDay(Storage.loadState().records, selectedDate, appState.settings.requiredCategories);
       if (summary.missingCategories.length > 0) {
         const missingNames = summary.missingCategories.map((c) => c.label).join('、');
-        showToast(`已记入表格！今日还缺：${missingNames}`);
+        showToast(res.added.length > 1
+          ? `已一次记入 ${res.added.length} 条记录！今日还缺：${missingNames}`
+          : `已记入表格！今日还缺：${missingNames}`);
       } else {
-        showToast('已记入表格，今日核心项目已齐全');
+        showToast(res.added.length > 1
+          ? `已一次记入 ${res.added.length} 条记录，今日核心项目已齐全`
+          : '已记入表格，今日核心项目已齐全');
       }
     }
   }
@@ -1601,6 +1616,93 @@
     renderAll();
     showToast(`已加入家庭同步（${parsed.cloudSync.familyCode}），正在拉取记录...`);
     runCloudSyncNow({ silent: false });
+  }
+
+  const BATCH_CATS = [
+    { id: 'diet', label: '饮食' },
+    { id: 'water', label: '喝水' },
+    { id: 'sleep', label: '睡觉' },
+    { id: 'nightWake', label: '夜醒' },
+    { id: 'diaper', label: '拉撒' },
+    { id: 'outdoor', label: '户外' },
+    { id: 'symptom', label: '症状' },
+    { id: 'medicine', label: '吃药' },
+    { id: 'other', label: '其他' }
+  ];
+
+  function makeEmptyBatchRow(timeStr) {
+    return {
+      date: '',
+      category: 'diet',
+      time: timeStr || Parser.formatTimeHM(new Date()),
+      endTime: '',
+      durationMinutes: 0,
+      item: '',
+      amount: '',
+      inProgress: false,
+      isNewFood: false
+    };
+  }
+
+  function renderBatchRows() {
+    els.batchRowsWrap.innerHTML = batchRows.map((row, idx) => `
+      <div class="batch-row-card" data-batch-idx="${idx}">
+        <div class="batch-row-top">
+          <strong style="color:#84726A">第${idx + 1}条</strong>
+          <select data-batch-field="category" data-batch-idx="${idx}">
+            ${BATCH_CATS.map((c) => `<option value="${c.id}" ${row.category === c.id ? 'selected' : ''}>${c.label}</option>`).join('')}
+          </select>
+          <input type="time" data-batch-field="time" data-batch-idx="${idx}" value="${escapeHtml(row.time || '')}" />
+          ${batchRows.length > 1 ? `<button type="button" class="qa-link-btn muted" style="margin-left:auto;color:#DC2626" data-batch-del="${idx}">删</button>` : ''}
+        </div>
+        <div class="batch-row-inputs">
+          <input type="text" data-batch-field="item" data-batch-idx="${idx}" value="${escapeHtml(row.item)}" placeholder="内容（如：配方奶/米饭）" />
+          <input type="text" data-batch-field="amount" data-batch-idx="${idx}" value="${escapeHtml(row.amount)}" placeholder="量/时长（如：150ml/45分钟）" />
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function applyWebBatchTextParse(rawText) {
+    const txt = String(rawText || '').trim();
+    if (!txt) {
+      showToast('请先输入或说出多条记录');
+      return 0;
+    }
+    const parsed = Parser.parseUtterance(txt, {
+      now: new Date(),
+      defaultDate: els.batchDate.value || selectedDate
+    });
+    if (!parsed.records || parsed.records.length === 0) {
+      showToast('暂未拆出记录，可直接在下方手动填');
+      return 0;
+    }
+    const newRows = parsed.records.map((r) => ({
+      date: r.date || '',
+      category: r.category,
+      time: r.time || Parser.formatTimeHM(new Date()),
+      endTime: r.endTime || '',
+      durationMinutes: Number(r.durationMinutes) || 0,
+      item: r.item || '',
+      amount: r.amount || (r.inProgress ? '还在睡(计时)' : ''),
+      inProgress: Boolean(r.inProgress),
+      isNewFood: Boolean(r.isNewFood)
+    }));
+    const kept = batchRows.filter((r) => r.item.trim() || r.amount.trim());
+    batchRows = kept.concat(newRows);
+    els.batchTextInput.value = '';
+    renderBatchRows();
+    showToast(`已拆出 ${newRows.length} 条，可核对修改`);
+    return newRows.length;
+  }
+
+  function openBatchModal() {
+    const nowHM = Parser.formatTimeHM(new Date());
+    els.batchDate.value = selectedDate || Parser.formatDateYMD(new Date());
+    els.batchTextInput.value = '';
+    batchRows = [makeEmptyBatchRow(nowHM), makeEmptyBatchRow(nowHM)];
+    renderBatchRows();
+    els.batchModal.classList.remove('hidden');
   }
 
   function bindEvents() {
@@ -2076,6 +2178,92 @@
     });
 
     els.btnLoadSample.addEventListener('click', loadTwoDaySample);
+    els.btnOpenBatch.addEventListener('click', openBatchModal);
+    els.btnCloseBatch.addEventListener('click', () => els.batchModal.classList.add('hidden'));
+    els.batchModal.addEventListener('click', (e) => {
+      if (e.target === els.batchModal) els.batchModal.classList.add('hidden');
+    });
+    els.btnParseBatchText.addEventListener('click', () => applyWebBatchTextParse(els.batchTextInput.value));
+    els.btnAddBatchRow.addEventListener('click', () => {
+      batchRows.push(makeEmptyBatchRow(Parser.formatTimeHM(new Date())));
+      renderBatchRows();
+    });
+    els.batchRowsWrap.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-batch-del]');
+      if (del) {
+        const idx = Number(del.getAttribute('data-batch-del'));
+        batchRows = batchRows.filter((_, i) => i !== idx);
+        if (batchRows.length === 0) batchRows = [makeEmptyBatchRow()];
+        renderBatchRows();
+      }
+    });
+    els.batchRowsWrap.addEventListener('input', (e) => {
+      const field = e.target.getAttribute('data-batch-field');
+      const idx = Number(e.target.getAttribute('data-batch-idx'));
+      if (field && batchRows[idx]) batchRows[idx][field] = e.target.value;
+    });
+    els.batchRowsWrap.addEventListener('change', (e) => {
+      const field = e.target.getAttribute('data-batch-field');
+      const idx = Number(e.target.getAttribute('data-batch-idx'));
+      if (field && batchRows[idx]) batchRows[idx][field] = e.target.value;
+    });
+    els.btnConfirmBatchSave.addEventListener('click', () => {
+      if (els.batchTextInput.value.trim()) {
+        applyWebBatchTextParse(els.batchTextInput.value);
+      }
+      const baseDate = els.batchDate.value || selectedDate || Parser.formatDateYMD(new Date());
+      const toAdd = [];
+      batchRows.forEach((row) => {
+        const item = String(row.item || '').trim();
+        let amount = String(row.amount || '').trim();
+        if (!item && !amount) return;
+        const cat = row.category || 'diet';
+        const time = row.time || Parser.formatTimeHM(new Date());
+        const rec = {
+          date: row.date || baseDate,
+          time,
+          category: cat,
+          item: item || (cat === 'water' ? '温开水' : (cat === 'sleep' ? '小睡' : '记录')),
+          amount,
+          durationMinutes: Number(row.durationMinutes) || 0,
+          endTime: row.endTime || '',
+          inProgress: Boolean(row.inProgress) || amount === '还在睡(计时)',
+          isNewFood: Boolean(row.isNewFood),
+          note: ''
+        };
+        if (cat === 'sleep') {
+          if (rec.inProgress) {
+            rec.amount = '';
+          } else {
+            if (!rec.durationMinutes && amount) rec.durationMinutes = parseChineseDurationLabel(amount);
+            if (rec.durationMinutes > 0 && !rec.endTime && time) {
+              rec.endTime = addMinutesToHM(time, rec.durationMinutes);
+            }
+            if (/^\d+$/.test(amount)) rec.amount = Parser.formatDurationText(Number(amount));
+          }
+        } else if (cat === 'outdoor' || cat === 'nightWake') {
+          if (!rec.durationMinutes && amount) rec.durationMinutes = parseChineseDurationLabel(amount);
+          if (/^\d+$/.test(amount)) rec.amount = Parser.formatDurationText(Number(amount));
+        } else if ((cat === 'water' || (cat === 'diet' && /(奶|乳)/.test(rec.item))) && /^\d+(?:\.\d+)?$/.test(amount)) {
+          rec.amount = `${amount}ml`;
+        } else if (cat === 'symptom' && amount) {
+          rec.temperature = Parser.parseTemperature(amount);
+        }
+        toAdd.push(rec);
+      });
+      if (toAdd.length === 0) {
+        showToast('请先填写至少一条记录');
+        return;
+      }
+      const res = Storage.addRecords(toAdd);
+      const firstInc = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
+      activeSupplementRecordId = firstInc ? firstInc.id : null;
+      selectedDate = toAdd[0].date || baseDate;
+      els.batchModal.classList.add('hidden');
+      renderAll();
+      scheduleCloudSync();
+      showToast(`已一次记入 ${toAdd.length} 条记录`);
+    });
     els.btnLoadSampleInSettings.addEventListener('click', () => {
       els.settingsModal.classList.add('hidden');
       loadTwoDaySample();
@@ -2431,8 +2619,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v10')) {
-          sessionStorage.setItem('sw_reloaded_v10', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v11')) {
+          sessionStorage.setItem('sw_reloaded_v11', '1');
           window.location.reload();
         }
       });

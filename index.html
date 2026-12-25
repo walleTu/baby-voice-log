@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body>
   <div class="app-shell">
@@ -153,9 +153,10 @@
             <button id="tabDiary" class="tab-btn" type="button" role="tab" aria-selected="false">宝宝日记</button>
           </div>
           <div class="table-actions">
+            <button id="btnOpenBatch" class="mini-btn primary" type="button">+ 记多条</button>
             <button id="btnSpeakSummary" class="mini-btn" type="button">🔊 播报</button>
             <button id="btnCopyTable" class="mini-btn" type="button">📋 复制</button>
-            <button id="btnExportCsv" class="mini-btn primary" type="button">📥 导出</button>
+            <button id="btnExportCsv" class="mini-btn" type="button">📥 导出</button>
           </div>
         </div>
 
@@ -566,13 +567,44 @@
     </div>
   </div>
 
+  <!-- 弹窗：一次记多条 -->
+  <div id="batchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="batchModalTitle">📋 一次记多条</h2>
+        <button id="btnCloseBatch" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-form">
+        <div class="qa-lbl-row">
+          <span class="qa-section-label">默认日期</span>
+          <input type="date" id="batchDate" class="diary-date-ipt" />
+        </div>
+        <div class="batch-parse-box">
+          <span class="qa-section-label">多行手动输入，或用键盘语音一次说多件事（自动拆解）</span>
+          <textarea id="batchTextInput" class="batch-textarea" rows="3" placeholder="每行一条或连续输入，例如：&#10;08:00 喝配方奶 150ml&#10;10:30 喝水 40ml&#10;11:00 午睡到 12:30"></textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+            <button id="btnParseBatchText" class="secondary-btn" type="button" style="padding:6px 12px;font-size:12px;">🔍 拆解预览到下方</button>
+          </div>
+        </div>
+        <div class="qa-lbl-row">
+          <span class="qa-section-label">手动多条清单（可直接改每条内容）</span>
+          <button id="btnAddBatchRow" class="qa-link-btn" type="button">+ 再加一行</button>
+        </div>
+        <div id="batchRowsWrap" class="batch-rows-wrap"></div>
+        <div class="modal-actions">
+          <button id="btnConfirmBatchSave" class="primary-btn full-width" type="button">全部记入表格</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 轻提示 Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/parser.js?v=10"></script>
-  <script src="./js/storage.js?v=10"></script>
-  <script src="./js/sync.js?v=10"></script>
-  <script src="./js/speech.js?v=10"></script>
-  <script src="./js/app.js?v=10"></script>
+  <script src="./js/parser.js?v=11"></script>
+  <script src="./js/storage.js?v=11"></script>
+  <script src="./js/sync.js?v=11"></script>
+  <script src="./js/speech.js?v=11"></script>
+  <script src="./js/app.js?v=11"></script>
 </body>
 </html>

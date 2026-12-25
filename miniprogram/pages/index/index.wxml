@@ -134,8 +134,9 @@
     <view class="section-title">
       <text>今日明细表 ({{filteredRecords.length}})</text>
       <view class="table-ops">
+        <text class="mini-op primary" bindtap="onOpenBatch">+ 记多条</text>
         <text class="mini-op" bindtap="onCopyToday">📋 复制</text>
-        <text class="mini-op primary" bindtap="onGoDiary">✍️ 写日记</text>
+        <text class="mini-op" bindtap="onGoDiary">✍️ 写日记</text>
       </view>
     </view>
 
@@ -424,6 +425,80 @@
         <view class="btn-secondary" bindtap="onDuplicateEditRecord">↻ 照此再记</view>
         <view class="btn-primary" bindtap="onSaveEditRecord">保存更新</view>
       </view>
+    </view>
+  </view>
+
+  <!-- 弹窗：一次记多条（支持手动多行/逐条添加 + 语音一次说多条拆解） -->
+  <view wx:if="{{showBatch}}" class="modal-mask" catchtap="onCloseBatch">
+    <view class="modal-sheet batch-sheet" catchtap="noop">
+      <view class="modal-head">
+        <text class="modal-title">📋 一次记多条</text>
+        <text class="modal-close" bindtap="onCloseBatch">✕</text>
+      </view>
+
+      <view class="field-lbl-row" style="margin-bottom: 12rpx;">
+        <text class="field-lbl">默认日期</text>
+        <picker mode="date" value="{{batchDate}}" bindchange="onBatchDateChange">
+          <view class="batch-date-pill">📅 {{batchDate}}</view>
+        </picker>
+      </view>
+
+      <view class="batch-parse-box">
+        <view class="field-lbl-row">
+          <text class="field-lbl">语音或文字一次输入多条（自动拆解）</text>
+          <view
+            class="batch-voice-pill {{voiceListening && voiceTarget === 'batch' ? 'listening' : ''}}"
+            bindtouchstart="onBatchVoiceTouchStart"
+            bindtouchend="onVoiceTouchEnd"
+            bindtouchcancel="onVoiceTouchCancel"
+          >
+            <text>{{voiceListening && voiceTarget === 'batch' ? '🎙️ 松开拆解' : '🎤 按住说多条'}}</text>
+          </view>
+        </view>
+        <view wx:if="{{voiceListening && voiceTarget === 'batch'}}" class="voice-listening-banner" style="margin-bottom: 8rpx;">
+          <view class="voice-wave-dot"></view>
+          <view class="voice-listening-body">
+            <text class="voice-status">{{voiceStatusText}}</text>
+            <text wx:if="{{voiceLiveText}}" class="voice-live">{{voiceLiveText}}</text>
+          </view>
+        </view>
+        <textarea
+          class="batch-textarea"
+          value="{{batchText}}"
+          bindinput="onBatchTextInput"
+          maxlength="-1"
+          placeholder="每行一条或连续写，例如：&#10;08:00 喝配方奶 150ml&#10;10:30 喝水 40ml&#10;11:00 午睡到 12:30"
+        />
+        <view class="batch-parse-actions">
+          <view class="btn-secondary batch-parse-btn" bindtap="onParseBatchText">🔍 拆解预览到下方</view>
+        </view>
+      </view>
+
+      <view class="field-lbl-row" style="margin: 14rpx 0 10rpx;">
+        <text class="field-lbl">手动多条清单（可直接修改每一条）</text>
+        <text class="field-action-link" bindtap="onAddBatchRow">+ 再加一行</text>
+      </view>
+
+      <view class="batch-rows-wrap">
+        <view wx:for="{{batchRows}}" wx:key="uid" class="batch-row-card">
+          <view class="batch-row-top">
+            <text class="batch-idx">第{{index + 1}}条</text>
+            <picker mode="selector" range="{{categoryOptions}}" range-key="label" value="{{item.catIndex}}" data-idx="{{index}}" bindchange="onBatchRowCatChange">
+              <view class="batch-mini-pick">{{categoryOptions[item.catIndex].label}} ▾</view>
+            </picker>
+            <picker mode="time" value="{{item.time || '08:00'}}" data-idx="{{index}}" bindchange="onBatchRowTimeChange">
+              <view class="batch-mini-pick">{{item.time || '时间'}} ▾</view>
+            </picker>
+            <text wx:if="{{batchRows.length > 1}}" class="batch-row-del" data-idx="{{index}}" bindtap="onRemoveBatchRow">删</text>
+          </view>
+          <view class="two-col">
+            <input class="field-input batch-ipt" value="{{item.item}}" data-idx="{{index}}" bindinput="onBatchRowItemInput" placeholder="内容（如：配方奶/米饭）" />
+            <input class="field-input batch-ipt" value="{{item.amount}}" data-idx="{{index}}" bindinput="onBatchRowAmountInput" placeholder="量/时长（如：150ml/45分钟）" />
+          </view>
+        </view>
+      </view>
+
+      <view class="btn-primary" style="margin-top: 18rpx;" bindtap="onConfirmBatchSave">全部记入表格</view>
     </view>
   </view>
 </view>

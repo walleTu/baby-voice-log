@@ -177,18 +177,31 @@
     return `${rem}分钟`;
   }
 
+  function hasExplicitDate(text) {
+    return /(?:前天|昨天|昨日|今天|今日|\d{1,2}月\d{1,2}[日号])/.test(text);
+  }
+
   function parseDateOffset(text, nowDate) {
-    const baseYMD = formatDateYMD(nowDate);
+    const base = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
+    const baseYMD = formatDateYMD(base);
     if (/前天/.test(text)) return addDaysYMD(baseYMD, -2);
     if (/昨天|昨日/.test(text)) return addDaysYMD(baseYMD, -1);
     if (/今天|今日/.test(text)) return baseYMD;
+    const mdMatch = String(text).match(/(\d{1,2})月(\d{1,2})[日号]/);
+    if (mdMatch) {
+      const m = Number(mdMatch[1]);
+      const d = Number(mdMatch[2]);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${base.getFullYear()}-${pad2(m)}-${pad2(d)}`;
+      }
+    }
     return baseYMD;
   }
 
   function parseTimeAndRange(text, nowDate) {
     const now = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
 
-    const rangeRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?\s*(?:到|至|~|—|-|睡到|一直睡到|玩到)\s*(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
+    const rangeRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?\s*(?:宝宝)?\s*(?:午睡|小睡|夜觉|睡觉|户外|玩)?\s*(?:到|至|~|—|-|睡到|一直睡到|玩到)\s*(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
     const rangeMatch = text.match(rangeRegex);
     if (rangeMatch) {
       const p1 = rangeMatch[1] || '';
@@ -331,6 +344,12 @@
     if (hasDietFood) return 'diet';
     if (hasWater) return 'water';
     if (OTHER_KEYWORDS.some((kw) => text.includes(kw))) return 'other';
+    if (
+      /(半|[一二两三四五六七八九十百]+|\d+(?:\.\d+)?)\s*(克|g|G|碗|小碗|大碗|勺|盘|份|块|片|根)/.test(text) &&
+      !/(分钟|小时|次|度|℃|便|尿|睡|醒)/.test(text)
+    ) {
+      return 'diet';
+    }
     return '';
   }
 
@@ -778,8 +797,11 @@
   function splitClauses(input) {
     return String(input || '')
       .replace(/[。；;！!\n\r]+/g, '，')
-      .replace(/(然后|接着|还有|另外|顺便|之后)/g, '，')
-      .replace(/((?:\d+(?:\.\d+)?|[一二三四五六七八九十]+)\s*(?:度|℃|°C)\s*\d?)\s*(?=(?:喂了?|吃了?|喝了?))/g, '$1，')
+      .replace(/(然后|接着|随后|后来|之后|另外|顺便)/g, '，')
+      .replace(/还有(?=\s*(?:今天|今日|昨天|昨日|前天|早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨|\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]|喝|喂|吃|睡|醒|夜|拉|尿|换|去|户|晒|散|发|量|测|咳|流))/g, '，')
+      .replace(/((?:\d+(?:\.\d+)?|[一二三四五六七八九十]+)\s*(?:度|℃|°C)\s*\d?)\s*(?=(?:喂了?|吃了?|喝了?|用了?|贴了?|大便|小便|睡|量|测))/g, '$1，')
+      .replace(/(\d+(?:\.\d+)?\s*(?:ml|ML|毫升|g|G|克|小时|分钟|次|碗|小碗|大碗|袋|包|粒|颗|片|滴)|半碗|半袋|几口)\s*(?=(?:今天|今日|昨天|昨日|前天|早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨|\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]|喝水|喂水|喝奶|喂奶|吃奶|吃饭|吃辅食|吃了|喂了|睡了|睡到|睡觉|午睡|小睡|夜觉|夜醒|半夜醒|大便|小便|拉臭臭|拉粑粑|换尿不湿|去公园|户外|晒太阳|散步|发烧|发热|低烧|高烧|量体温|测体温|咳嗽|流鼻涕|吃美林|喂美林|吃药|喂药))/g, '$1，')
+      .replace(/([^到至~—\-从天日号昨今前\s])\s+(?=(?:早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(?:\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]))/g, '$1，')
       .split(/[，,]+/)
       .map((s) => s.trim())
       .filter(Boolean);
@@ -793,16 +815,16 @@
       return { records: [], unrecognized: false, rawText: '' };
     }
 
-    const sharedDateYMD = /(昨天|昨日|前天|今天|今日)/.test(raw)
-      ? parseDateOffset(raw, nowDate)
-      : (opts.defaultDate || formatDateYMD(nowDate));
-
+    let currentDateYMD = opts.defaultDate || formatDateYMD(nowDate);
     const clauses = splitClauses(raw);
     const records = [];
     let pendingTimeOnly = null;
 
     for (const clause of clauses) {
-      const parsed = parseSingleClause(clause, nowDate, sharedDateYMD);
+      if (hasExplicitDate(clause)) {
+        currentDateYMD = parseDateOffset(clause, nowDate);
+      }
+      const parsed = parseSingleClause(clause, nowDate, currentDateYMD);
       if (!parsed) continue;
 
       if (parsed._fragment) {

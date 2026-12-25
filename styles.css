@@ -589,13 +589,17 @@ html, body {
 }
 
 .status-warn {
+  display: inline-block;
   color: #B45309;
   background: var(--warn-bg);
   font-size: 10.5px;
   font-weight: 700;
   padding: 2px 6px;
-  border-radius: 999px;
-  white-space: nowrap;
+  border-radius: 8px;
+  line-height: 1.25;
+  max-width: 96px;
+  white-space: normal;
+  word-break: break-all;
 }
 
 .missing-cell {
@@ -1690,3 +1694,69 @@ html, body {
 .diary-card-body { font-size: 13px; white-space: pre-wrap; line-height: 1.55; }
 .diary-card-snap { font-size: 11.5px; color: var(--text-muted); background: #FFF; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); }
 .diary-card-actions { display: flex; justify-content: flex-end; gap: 12px; font-size: 12px; }
+
+.batch-parse-box {
+  background: #FFFBF8;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.batch-textarea {
+  width: 100%;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  background: #FFF;
+  resize: vertical;
+  margin-top: 4px;
+}
+
+.batch-rows-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.batch-row-card {
+  background: #FFFBF8;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batch-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.batch-row-top select, .batch-row-top input[type="time"] {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: #FFF;
+}
+
+.batch-row-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.batch-row-inputs input {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  background: #FFF;
+}

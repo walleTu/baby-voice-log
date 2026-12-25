@@ -311,10 +311,17 @@ Page({
     showEdit: false,
     editForm: {},
     categoryOptions: CATEGORY_OPTIONS,
-    editCatIndex: 0
+    editCatIndex: 0,
+    // Batch multi-entry
+    showBatch: false,
+    batchDate: '',
+    batchText: '',
+    batchRows: [],
+    voiceTarget: 'bottom'
   },
 
   activeSupplementId: null,
+  voiceTarget: 'bottom',
   voiceSession: null,
 
   onLoad() {
@@ -345,6 +352,13 @@ Page({
         });
       },
       onResult: (finalText) => {
+        if (this.voiceTarget === 'batch') {
+          const prev = String(this.data.batchText || '').trim();
+          const nextText = prev ? `${prev}\n${finalText}` : finalText;
+          this.setData({ batchText: nextText });
+          this.applyBatchTextParse(nextText);
+          return;
+        }
         this.processTextInput(finalText);
       },
       onError: (message) => {
@@ -354,6 +368,15 @@ Page({
   },
 
   onVoiceTouchStart() {
+    this.voiceTarget = 'bottom';
+    this.setData({ voiceTarget: 'bottom' });
+    this.initVoiceSession();
+    this.voiceSession.holdStart();
+  },
+
+  onBatchVoiceTouchStart() {
+    this.voiceTarget = 'batch';
+    this.setData({ voiceTarget: 'batch' });
     this.initVoiceSession();
     this.voiceSession.holdStart();
   },
@@ -598,7 +621,8 @@ Page({
     }
 
     const state = Storage.loadState();
-    if (this.activeSupplementId) {
+    const preParsed = Parser.parseUtterance(text, { now: new Date(), defaultDate: this.data.selectedDate });
+    if (this.activeSupplementId && preParsed.records.length < 2) {
       const target = state.records.find((r) => r.id === this.activeSupplementId);
       if (target) {
         const beforeSig = JSON.stringify([target.time, target.endTime, target.item, target.amount, target.inProgress, target.missingFields]);
@@ -621,9 +645,9 @@ Page({
       }
     }
 
-    const parsed = Parser.parseUtterance(text, { now: new Date(), defaultDate: this.data.selectedDate });
+    const parsed = preParsed;
     if (parsed.unrecognized || parsed.records.length === 0) {
-      wx.showToast({ title: '未识别出记录，可点快捷标签录入', icon: 'none' });
+      wx.showToast({ title: '未识别出记录，可点快捷标签或记多条', icon: 'none' });
       return;
     }
 
@@ -635,8 +659,11 @@ Page({
     const firstInc = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
     this.activeSupplementId = firstInc ? firstInc.id : null;
     this.syncAfterChange();
+    const count = res.added.length;
     wx.showToast({
-      title: firstInc ? '已入表，请补充缺漏' : '已记入表格',
+      title: count > 1
+        ? (firstInc ? `已一次记入${count}条，部分待补` : `已一次记入${count}条记录`)
+        : (firstInc ? '已入表，请补充缺漏' : '已记入表格'),
       icon: firstInc ? 'none' : 'success'
     });
   },
@@ -1240,5 +1267,184 @@ Page({
     this.setData({ showEdit: false, selectedDate: date });
     this.syncAfterChange();
     wx.showToast({ title: `已照此再记 (${time})`, icon: 'success' });
+  },
+
+  /* ---------- 一次记多条（批量手动/语音拆解） ---------- */
+  createEmptyBatchRow(timeStr) {
+    return {
+      uid: `br_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: '',
+      catIndex: 0,
+      category: 'diet',
+      time: timeStr || Parser.formatTimeHM(new Date()),
+      endTime: '',
+      durationMinutes: 0,
+      item: '',
+      amount: '',
+      inProgress: false,
+      isNewFood: false
+    };
+  },
+
+  onOpenBatch() {
+    const nowHM = Parser.formatTimeHM(new Date());
+    this.setData({
+      showBatch: true,
+      batchDate: this.data.selectedDate || Parser.formatDateYMD(new Date()),
+      batchText: '',
+      batchRows: [this.createEmptyBatchRow(nowHM), this.createEmptyBatchRow(nowHM)]
+    });
+  },
+
+  onCloseBatch() {
+    this.setData({ showBatch: false });
+  },
+
+  onBatchDateChange(e) {
+    this.setData({ batchDate: e.detail.value });
+  },
+
+  onBatchTextInput(e) {
+    this.setData({ batchText: e.detail.value });
+  },
+
+  applyBatchTextParse(rawText) {
+    const txt = String(rawText || this.data.batchText || '').trim();
+    if (!txt) {
+      wx.showToast({ title: '请先输入或说出多条记录', icon: 'none' });
+      return 0;
+    }
+    const parsed = Parser.parseUtterance(txt, {
+      now: new Date(),
+      defaultDate: this.data.batchDate || this.data.selectedDate
+    });
+    if (!parsed.records || parsed.records.length === 0) {
+      wx.showToast({ title: '暂未拆出记录，可直接在下方手动填', icon: 'none' });
+      return 0;
+    }
+    const newRows = parsed.records.map((r) => {
+      const catIdx = Math.max(0, CATEGORY_OPTIONS.findIndex((c) => c.id === r.category));
+      return {
+        uid: `br_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        date: r.date || '',
+        catIndex: catIdx,
+        category: r.category,
+        time: r.time || Parser.formatTimeHM(new Date()),
+        endTime: r.endTime || '',
+        durationMinutes: Number(r.durationMinutes) || 0,
+        item: r.item || '',
+        amount: r.amount || (r.inProgress ? '还在睡(计时)' : ''),
+        inProgress: Boolean(r.inProgress),
+        isNewFood: Boolean(r.isNewFood)
+      };
+    });
+    const keptExisting = (this.data.batchRows || []).filter((r) => r.item.trim() || r.amount.trim());
+    this.setData({
+      batchRows: keptExisting.concat(newRows),
+      batchText: ''
+    });
+    wx.showToast({ title: `已拆出 ${newRows.length} 条，可核对修改`, icon: 'success' });
+    return newRows.length;
+  },
+
+  onParseBatchText() {
+    this.applyBatchTextParse(this.data.batchText);
+  },
+
+  onAddBatchRow() {
+    const rows = (this.data.batchRows || []).concat([this.createEmptyBatchRow(Parser.formatTimeHM(new Date()))]);
+    this.setData({ batchRows: rows });
+  },
+
+  onRemoveBatchRow(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const rows = (this.data.batchRows || []).filter((_, i) => i !== idx);
+    this.setData({ batchRows: rows.length ? rows : [this.createEmptyBatchRow()] });
+  },
+
+  onBatchRowCatChange(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const catIdx = Number(e.detail.value);
+    const cat = CATEGORY_OPTIONS[catIdx] ? CATEGORY_OPTIONS[catIdx].id : 'diet';
+    this.setData({
+      [`batchRows[${idx}].catIndex`]: catIdx,
+      [`batchRows[${idx}].category`]: cat
+    });
+  },
+
+  onBatchRowTimeChange(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    this.setData({ [`batchRows[${idx}].time`]: e.detail.value });
+  },
+
+  onBatchRowItemInput(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    this.setData({ [`batchRows[${idx}].item`]: e.detail.value });
+  },
+
+  onBatchRowAmountInput(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    this.setData({ [`batchRows[${idx}].amount`]: e.detail.value });
+  },
+
+  onConfirmBatchSave() {
+    if (String(this.data.batchText || '').trim()) {
+      this.applyBatchTextParse(this.data.batchText);
+    }
+    const baseDate = this.data.batchDate || this.data.selectedDate || Parser.formatDateYMD(new Date());
+    const toAdd = [];
+    (this.data.batchRows || []).forEach((row) => {
+      const item = String(row.item || '').trim();
+      let amount = String(row.amount || '').trim();
+      if (!item && !amount) return;
+      const cat = row.category || 'diet';
+      const time = row.time || Parser.formatTimeHM(new Date());
+      const rec = {
+        date: row.date || baseDate,
+        time,
+        category: cat,
+        item: item || (cat === 'water' ? '温开水' : (cat === 'sleep' ? '小睡' : '记录')),
+        amount,
+        durationMinutes: Number(row.durationMinutes) || 0,
+        endTime: row.endTime || '',
+        inProgress: Boolean(row.inProgress) || amount === '还在睡(计时)',
+        isNewFood: Boolean(row.isNewFood),
+        note: ''
+      };
+      if (cat === 'sleep') {
+        if (rec.inProgress) {
+          rec.amount = '';
+        } else {
+          if (!rec.durationMinutes && amount) rec.durationMinutes = parseDurationLabel(amount);
+          if (rec.durationMinutes > 0 && !rec.endTime && time) {
+            rec.endTime = addMinutesToHM(time, rec.durationMinutes);
+          }
+          if (/^\d+$/.test(amount)) rec.amount = Parser.formatDurationText(Number(amount));
+        }
+      } else if (cat === 'outdoor' || cat === 'nightWake') {
+        if (!rec.durationMinutes && amount) rec.durationMinutes = parseDurationLabel(amount);
+        if (/^\d+$/.test(amount)) rec.amount = Parser.formatDurationText(Number(amount));
+      } else if ((cat === 'water' || (cat === 'diet' && /(奶|乳)/.test(rec.item))) && /^\d+(?:\.\d+)?$/.test(amount)) {
+        rec.amount = `${amount}ml`;
+      } else if (cat === 'symptom' && amount) {
+        rec.temperature = Parser.parseTemperature(amount);
+      }
+      toAdd.push(rec);
+    });
+
+    if (toAdd.length === 0) {
+      wx.showToast({ title: '请先填写至少一条记录', icon: 'none' });
+      return;
+    }
+
+    const res = Storage.addRecords(toAdd);
+    const firstInc = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
+    this.activeSupplementId = firstInc ? firstInc.id : null;
+    this.setData({ showBatch: false, selectedDate: toAdd[0].date || baseDate });
+    this.syncAfterChange();
+    wx.showToast({
+      title: `已一次记入 ${toAdd.length} 条记录`,
+      icon: 'success'
+    });
   }
 });
