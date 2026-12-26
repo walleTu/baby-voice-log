@@ -646,6 +646,147 @@ async function runCloudTests() {
 
   passed += 1;
   console.log('PASS: 微信客户端20条上限分页拉取（25条跨天完整同步）与异常友好提示');
+
+  // 双向真增量同步验证（首次全量建立游标 -> 后续只拉取/只上传变更的 1 条，绝不重复全量拉旧数据）
+  {
+    const sharedDb = { baby_sync_records: {}, baby_sync_diaries: {} };
+    let totalDocsRead = 0;
+    const makeIncrementalWx = () => ({
+      cloud: {
+        init() {},
+        database() {
+          return {
+            command: {
+              gte: (val) => ({ $gte: val })
+            },
+            collection(name) {
+              const bucket = sharedDb[name];
+              return {
+                where(q) {
+                  return {
+                    skip(s) {
+                      return {
+                        limit(l) {
+                          const realLimit = Math.min(l, 20);
+                          return {
+                            get: async () => {
+                              const filtered = Object.values(bucket).filter((d) => {
+                                if (q.familyCode && d.familyCode !== q.familyCode) return false;
+                                if (q.updatedAt && q.updatedAt.$gte) {
+                                  return String(d.updatedAt || '') >= String(q.updatedAt.$gte);
+                                }
+                                return true;
+                              });
+                              const page = filtered.slice(s, s + realLimit);
+                              totalDocsRead += page.length;
+                              return { data: page };
+                            }
+                          };
+                        }
+                      };
+                    }
+                  };
+                },
+                doc(id) {
+                  return {
+                    get: async () => {
+                      if (!bucket[id]) throw new Error('not found');
+                      return { data: bucket[id] };
+                    },
+                    update: async ({ data }) => {
+                      bucket[id] = Object.assign({}, bucket[id], data);
+                      return { stats: { updated: 1 } };
+                    }
+                  };
+                },
+                add: async ({ data }) => {
+                  const id = data._id;
+                  bucket[id] = Object.assign({}, data, { _id: id });
+                  return { _id: id };
+                }
+              };
+            }
+          };
+        }
+      }
+    });
+
+    const cfg = { enabled: true, envId: '', familyCode: 'INC-FAM' };
+    const incWx = makeIncrementalWx();
+    const phoneA = createMockStorage();
+    const phoneB = createMockStorage();
+
+    // 1) 昨天 25 条历史记录（时间固定在 12-25）
+    const old25 = [];
+    for (let i = 1; i <= 25; i += 1) {
+      const hh = String(Math.floor(i / 2)).padStart(2, '0');
+      const mm = i % 2 === 0 ? '00' : '30';
+      const ts = `2026-12-25T${hh}:${mm}:00.000Z`;
+      old25.push({
+        id: `old_${i}`,
+        date: '2026-12-25',
+        time: `${hh}:${mm}`,
+        category: 'water',
+        item: `昨日温水#${i}`,
+        amount: '30ml',
+        createdAt: ts,
+        updatedAt: ts
+      });
+    }
+    Storage.addRecords(old25, phoneA);
+    const firstA = await Cloud.syncAllWithCloud(cfg, phoneA, incWx);
+    assert.strictEqual(firstA.ok, true);
+    assert.strictEqual(firstA.syncMode, 'full');
+    assert.strictEqual(firstA.pushedCount, 25);
+
+    const firstB = await Cloud.syncAllWithCloud(cfg, phoneB, incWx);
+    assert.strictEqual(firstB.ok, true);
+    assert.strictEqual(firstB.syncMode, 'full');
+    assert.strictEqual(firstB.addedCount, 25);
+    assert.strictEqual(firstB.pushedCount, 0);
+
+    // 2) 今天手机 A 只新增 1 条记录 -> 手机 A 增量同步只传 1 条、不重传旧的 25 条
+    totalDocsRead = 0;
+    const todayTs = '2026-12-26T09:00:00.000Z';
+    Storage.addRecords([{
+      id: 'today_new_1',
+      date: '2026-12-26',
+      time: '09:00',
+      category: 'diet',
+      item: '配方奶',
+      amount: '150ml',
+      createdAt: todayTs,
+      updatedAt: todayTs
+    }], phoneA);
+
+    const incA = await Cloud.syncAllWithCloud(cfg, phoneA, incWx);
+    assert.strictEqual(incA.ok, true);
+    assert.strictEqual(incA.syncMode, 'incremental');
+    assert.strictEqual(incA.pushedCount, 1);
+    assert.ok(totalDocsRead <= 2, `手机A增量拉取应几乎零旧数据，实际读取 ${totalDocsRead} 条`);
+
+    // 3) 手机 B 增量同步 -> 只拉到今天新增的 1 条（不重拉昨天的 25 条），且不重复上传任何旧数据
+    totalDocsRead = 0;
+    const incB = await Cloud.syncAllWithCloud(cfg, phoneB, incWx);
+    assert.strictEqual(incB.ok, true);
+    assert.strictEqual(incB.syncMode, 'incremental');
+    assert.strictEqual(incB.addedCount, 1);
+    assert.strictEqual(incB.pushedCount, 0);
+    assert.ok(totalDocsRead <= 3, `手机B增量拉取应仅拉最新变更，不应全量重拉25条，实际读取 ${totalDocsRead} 条`);
+    assert.strictEqual(Storage.loadState(phoneB).records.length, 26);
+
+    // 4) 无变更时再同步一次 -> 0 上传、0 新增
+    totalDocsRead = 0;
+    const idleB = await Cloud.syncAllWithCloud(cfg, phoneB, incWx);
+    assert.strictEqual(idleB.ok, true);
+    assert.strictEqual(idleB.syncMode, 'incremental');
+    assert.strictEqual(idleB.addedCount, 0);
+    assert.strictEqual(idleB.pushedCount, 0);
+    assert.ok(totalDocsRead <= 2);
+  }
+
+  passed += 1;
+  console.log('PASS: 双向真增量同步（首次全量建游标 + 后续仅拉/仅传新变更，旧25条零重复读取上传）');
   console.log(`\n小程序核心模块共通过 ${passed} 项测试`);
 }
 

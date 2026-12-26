@@ -7,6 +7,7 @@ const DEFAULT_SETTINGS = {
   birthDate: '',
   requiredCategories: ['diet', 'water', 'sleep'],
   customQuickOptions: {},
+  cloudCursors: {},
   cloudSync: {
     enabled: false,
     envId: '',
@@ -74,6 +75,7 @@ function loadState(customStorage) {
       deletedRecords: parsed.deletedRecords && typeof parsed.deletedRecords === 'object' ? parsed.deletedRecords : {},
       deletedDiaries: parsed.deletedDiaries && typeof parsed.deletedDiaries === 'object' ? parsed.deletedDiaries : {},
       settings: Object.assign({}, DEFAULT_SETTINGS, parsed.settings || {}, {
+        cloudCursors: Object.assign({}, (parsed.settings && parsed.settings.cloudCursors) || {}),
         cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync, (parsed.settings && parsed.settings.cloudSync) || {})
       })
     };
@@ -100,6 +102,7 @@ function saveState(state, customStorage) {
     deletedRecords: state.deletedRecords && typeof state.deletedRecords === 'object' ? state.deletedRecords : {},
     deletedDiaries: state.deletedDiaries && typeof state.deletedDiaries === 'object' ? state.deletedDiaries : {},
     settings: Object.assign({}, DEFAULT_SETTINGS, state.settings || {}, {
+      cloudCursors: Object.assign({}, (state.settings && state.settings.cloudCursors) || {}),
       cloudSync: Object.assign({}, DEFAULT_SETTINGS.cloudSync, (state.settings && state.settings.cloudSync) || {})
     })
   };

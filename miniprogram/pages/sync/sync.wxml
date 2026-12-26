@@ -64,7 +64,10 @@
       <view class="field" style="margin-top:8rpx; margin-bottom:8rpx;">
         <input class="ipt" value="{{cloudForm.envId}}" bindinput="onInputEnvId" bindblur="onBlurEnvId" placeholder="环境 ID（通常留空即可）" />
       </view>
-      <view class="btn-secondary" style="text-align:center;" bindtap="onTestCloud">测试云端连接</view>
+      <view class="two-col">
+        <view class="btn-secondary" style="text-align:center;" bindtap="onTestCloud">测试云端连接</view>
+        <view class="btn-secondary" style="text-align:center;" bindtap="onFullSyncCloud">全量核对同步</view>
+      </view>
     </view>
 
     <view class="divider-line"></view>

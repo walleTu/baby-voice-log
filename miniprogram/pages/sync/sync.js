@@ -307,6 +307,14 @@ Page({
   },
 
   async onSaveAndSyncCloud() {
+    await this.runManualSync(false);
+  },
+
+  async onFullSyncCloud() {
+    await this.runManualSync(true);
+  },
+
+  async runManualSync(forceFull) {
     if (this.data.syncing) return;
     const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
     const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
@@ -326,15 +334,15 @@ Page({
       cloudForm: form,
       syncing: true,
       cloudStatusOk: true,
-      cloudStatusMsg: '正在与云端双向同步，请稍候...'
+      cloudStatusMsg: forceFull ? '正在进行完整全量核对同步...' : '正在与云端增量同步，请稍候...'
     });
     Storage.updateSettings({ cloudSync: form });
-    wx.showLoading({ title: '正在同步...' });
+    wx.showLoading({ title: forceFull ? '全量核对中...' : '正在同步...' });
 
     try {
       const app = getApp();
       if (app) app.initCloud(true);
-      const res = await Cloud.syncAllWithCloud(form);
+      const res = await Cloud.syncAllWithCloud(form, null, null, { forceFull: Boolean(forceFull) });
       const hm = Parser.formatTimeHM(new Date());
       if (res && res.ok) {
         if (app) {
@@ -342,15 +350,16 @@ Page({
           app.globalData.lastSyncMessage = '';
           app.globalData.syncStatusText = `云端已同步 (${code})`;
         }
+        const modeLabel = res.syncMode === 'incremental' ? '增量同步' : '全量同步';
         const photoInfo = (res.photosUploaded || res.photosCached)
           ? `，照片上传${res.photosUploaded || 0}张/缓存${res.photosCached || 0}张`
           : '';
         const changeSummary = `新增${res.addedCount}条记录、更新${res.updatedCount || 0}条、${res.diaryAdded}篇日记，上传${res.pushedCount}项${photoInfo}`;
         this.setData({
           cloudStatusOk: true,
-          cloudStatusMsg: `[${hm}] 同步成功！${changeSummary}`
+          cloudStatusMsg: `[${hm}] ${modeLabel}成功！${changeSummary}`
         });
-        wx.showToast({ title: '同步完成', icon: 'success' });
+        wx.showToast({ title: `${modeLabel}完成`, icon: 'success' });
       } else {
         const errMsg = (res && res.message) || '同步失败，请检查网络或环境 ID';
         if (app) {
@@ -432,7 +441,8 @@ Page({
       success: (res) => {
         if (!res.confirm) return;
         const st = Storage.loadState();
-        Storage.saveState({ version: 1, records: [], diaries: [], deletedRecords: {}, deletedDiaries: {}, settings: st.settings });
+        const nextSettings = Object.assign({}, st.settings, { cloudCursors: {} });
+        Storage.saveState({ version: 1, records: [], diaries: [], deletedRecords: {}, deletedDiaries: {}, settings: nextSettings });
         wx.showToast({ title: '已全部清空', icon: 'none' });
       }
     });

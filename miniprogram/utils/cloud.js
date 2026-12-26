@@ -44,19 +44,65 @@ function getDatabase(envId, customWx) {
   return cleanEnv ? wxRef.cloud.database({ env: cleanEnv }) : wxRef.cloud.database();
 }
 
-async function fetchAllByFamily(col, familyCode) {
-  // 微信小程序客户端数据库单次查询上限为 20 条，必须按 20 条分页拉取，否则超过 20 条后新记录永远拉不到
+const CLOCK_SKEW_BUFFER_MS = 5 * 60 * 1000; // 5 分钟容错窗口，防止两台手机系统时间略有偏差漏拉记录
+
+function minusBufferISO(isoStr, bufferMs) {
+  if (!isoStr) return '';
+  const ts = Date.parse(isoStr);
+  if (!Number.isFinite(ts)) return isoStr;
+  return new Date(Math.max(0, ts - (bufferMs || CLOCK_SKEW_BUFFER_MS))).toISOString();
+}
+
+function getFamilyCursor(localState, familyCode) {
+  const all = (localState && localState.settings && localState.settings.cloudCursors) || {};
+  const raw = all[familyCode] || {};
+  return {
+    lastRecUpdatedAt: String(raw.lastRecUpdatedAt || ''),
+    lastDiaryUpdatedAt: String(raw.lastDiaryUpdatedAt || ''),
+    pushedRecVersions: Object.assign({}, raw.pushedRecVersions || {}),
+    pushedDiaryVersions: Object.assign({}, raw.pushedDiaryVersions || {}),
+    pushedDelRecs: Object.assign({}, raw.pushedDelRecs || {}),
+    pushedDelDiaries: Object.assign({}, raw.pushedDelDiaries || {})
+  };
+}
+
+function saveFamilyCursor(localState, familyCode, cursor) {
+  if (!localState.settings) localState.settings = {};
+  if (!localState.settings.cloudCursors || typeof localState.settings.cloudCursors !== 'object') {
+    localState.settings.cloudCursors = {};
+  }
+  localState.settings.cloudCursors[familyCode] = cursor;
+}
+
+function makeItemVersionKey(updatedAt, cloudPhotos) {
+  return `${String(updatedAt || '')}|${JSON.stringify(Array.isArray(cloudPhotos) ? cloudPhotos : [])}`;
+}
+
+function maxIsoString(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  return sb > sa ? sb : sa;
+}
+
+async function fetchFamilyRows(db, col, familyCode, sinceIso) {
+  // 微信小程序客户端数据库单次查询上限为 20 条，必须按 20 条分页拉取
   const MAX_LIMIT = 20;
+  const cmd = db && db.command;
+  const useIncremental = Boolean(sinceIso && cmd && typeof cmd.gte === 'function');
+  const query = useIncremental
+    ? { familyCode, updatedAt: cmd.gte(minusBufferISO(sinceIso, CLOCK_SKEW_BUFFER_MS)) }
+    : { familyCode };
+
   let all = [];
   let skip = 0;
   for (let page = 0; page < 200; page += 1) {
-    const res = await col.where({ familyCode }).skip(skip).limit(MAX_LIMIT).get();
+    const res = await col.where(query).skip(skip).limit(MAX_LIMIT).get();
     const list = (res && res.data) || [];
     all = all.concat(list);
     if (list.length < MAX_LIMIT) break;
     skip += list.length;
   }
-  return all;
+  return { rows: all, incremental: useIncremental };
 }
 
 function getOrCreateWriterId(localState, customStorage) {
@@ -229,8 +275,10 @@ async function testCloudConnection(cloudCfg, customWx) {
   }
 }
 
-async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
+async function syncAllWithCloud(cloudCfg, customStorage, customWx, options) {
   const cfg = cloudCfg || {};
+  const opts = options || {};
+  const forceFull = Boolean(opts.forceFull);
   const familyCode = String(cfg.familyCode || '').trim();
   if (!familyCode) {
     return { ok: false, message: '请先填写家庭同步暗号' };
@@ -245,41 +293,61 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
 
     const recCol = db.collection(RECORD_COLLECTION);
     const diaryCol = db.collection(DIARY_COLLECTION);
-    // 1. 拉取并合并日常记录（同一条记录如被家人跨账号编辑产生多版本，自动按最新更新时间合并）
-    const remoteRecRows = await fetchAllByFamily(recCol, familyCode);
+    const initialState = Storage.loadState(customStorage);
+    const cursor = forceFull
+      ? {
+          lastRecUpdatedAt: '',
+          lastDiaryUpdatedAt: '',
+          pushedRecVersions: {},
+          pushedDiaryVersions: {},
+          pushedDelRecs: {},
+          pushedDelDiaries: {}
+        }
+      : getFamilyCursor(initialState, familyCode);
+
+    // 1. 拉取并合并日常记录（有游标时只拉上次同步后变更的增量记录，新手机/全量核对时才拉全量）
+    const recFetch = await fetchFamilyRows(db, recCol, familyCode, forceFull ? '' : cursor.lastRecUpdatedAt);
+    const remoteRecRows = recFetch.rows;
     const remoteRecMap = reduceLatestRemoteRows(remoteRecRows, 'recordId');
     const incomingRecs = [];
     const incomingDelRecs = {};
+    let nextRecCursor = cursor.lastRecUpdatedAt;
 
     Object.keys(remoteRecMap).forEach((id) => {
       const row = remoteRecMap[id];
+      nextRecCursor = maxIsoString(nextRecCursor, row.updatedAt);
       if (row.deleted) {
         incomingDelRecs[id] = row.updatedAt || new Date().toISOString();
+        cursor.pushedDelRecs[id] = maxIsoString(cursor.pushedDelRecs[id], incomingDelRecs[id]);
+        delete cursor.pushedRecVersions[id];
       } else if (row.payload) {
-        incomingRecs.push(Object.assign({}, row.payload, {
-          id,
-          updatedAt: row.updatedAt || row.payload.updatedAt || row.payload.createdAt
-        }));
+        const upd = row.updatedAt || row.payload.updatedAt || row.payload.createdAt;
+        incomingRecs.push(Object.assign({}, row.payload, { id, updatedAt: upd }));
+        cursor.pushedRecVersions[id] = makeItemVersionKey(upd, row.payload.cloudPhotos);
       }
     });
 
     const recMerge = Storage.mergeRecords(incomingRecs, incomingDelRecs, customStorage);
 
-    // 2. 拉取并合并宝宝日记
-    const remoteDiaryRows = await fetchAllByFamily(diaryCol, familyCode);
+    // 2. 拉取并合并宝宝日记（同样优先走增量拉取）
+    const diaryFetch = await fetchFamilyRows(db, diaryCol, familyCode, forceFull ? '' : cursor.lastDiaryUpdatedAt);
+    const remoteDiaryRows = diaryFetch.rows;
     const remoteDiaryMap = reduceLatestRemoteRows(remoteDiaryRows, 'diaryId');
     const incomingDiaries = [];
     const incomingDelDiaries = {};
+    let nextDiaryCursor = cursor.lastDiaryUpdatedAt;
 
     Object.keys(remoteDiaryMap).forEach((id) => {
       const row = remoteDiaryMap[id];
+      nextDiaryCursor = maxIsoString(nextDiaryCursor, row.updatedAt);
       if (row.deleted) {
         incomingDelDiaries[id] = row.updatedAt || new Date().toISOString();
+        cursor.pushedDelDiaries[id] = maxIsoString(cursor.pushedDelDiaries[id], incomingDelDiaries[id]);
+        delete cursor.pushedDiaryVersions[id];
       } else if (row.payload) {
-        incomingDiaries.push(Object.assign({}, row.payload, {
-          id,
-          updatedAt: row.updatedAt || row.payload.updatedAt || row.payload.createdAt
-        }));
+        const upd = row.updatedAt || row.payload.updatedAt || row.payload.createdAt;
+        incomingDiaries.push(Object.assign({}, row.payload, { id, updatedAt: upd }));
+        cursor.pushedDiaryVersions[id] = makeItemVersionKey(upd, row.payload.cloudPhotos);
       }
     });
 
@@ -289,7 +357,6 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
 
     // 3. 把云端拉来的新照片缓存到本地（这样以后即使停用云端，照片也全留在手机本地）
     let photosCached = 0;
-    let stateMutated = false;
 
     for (let i = 0; i < localState.records.length; i += 1) {
       const r = localState.records[i];
@@ -301,7 +368,6 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
             cloudPhotoMap: cached.cloudPhotoMap
           });
           photosCached += cached.cachedCount;
-          stateMutated = true;
         }
       }
     }
@@ -316,12 +382,11 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
             cloudPhotoMap: cached.cloudPhotoMap
           });
           photosCached += cached.cachedCount;
-          stateMutated = true;
         }
       }
     }
 
-    // 4. 上传本地新增照片并推送本地日常记录
+    // 4. 增量上传本地新增/修改的日常记录（仅传版本有变化的条目，旧数据零重复上传）
     let pushedCount = 0;
     let photosUploaded = 0;
 
@@ -335,25 +400,30 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           cloudPhotoMap: up.cloudPhotoMap
         });
         localState.records[i] = rec;
-        stateMutated = true;
       }
 
-      const docId = `${familyCode}__${rec.id}`;
+      const localUpd = String(rec.updatedAt || rec.createdAt || new Date().toISOString());
+      const versionKey = makeItemVersionKey(localUpd, rec.cloudPhotos);
       const remote = remoteRecMap[rec.id];
-      const localUpd = String(rec.updatedAt || rec.createdAt || '');
       const remoteUpd = remote ? String(remote.updatedAt || '') : '';
       const remoteCloudStr = JSON.stringify((remote && remote.payload && remote.payload.cloudPhotos) || []);
       const localCloudStr = JSON.stringify(rec.cloudPhotos || []);
-      const needsPhotoSync = !remote || (localCloudStr !== remoteCloudStr && localUpd >= remoteUpd);
+      const needsPush = remote
+        ? (remote.deleted || localUpd > remoteUpd || (localCloudStr !== remoteCloudStr && localUpd >= remoteUpd))
+        : (cursor.pushedRecVersions[rec.id] !== versionKey);
 
-      if (!remote || remote.deleted || localUpd > remoteUpd || needsPhotoSync) {
+      if (needsPush) {
+        const docId = `${familyCode}__${rec.id}`;
         await upsertDoc(recCol, docId, {
           recordId: rec.id,
           familyCode,
           payload: buildRecordCloudPayload(rec, rec.cloudPhotos),
-          updatedAt: rec.updatedAt || rec.createdAt || new Date().toISOString(),
+          updatedAt: localUpd,
           deleted: false
         }, writerId);
+        cursor.pushedRecVersions[rec.id] = versionKey;
+        delete cursor.pushedDelRecs[rec.id];
+        nextRecCursor = maxIsoString(nextRecCursor, localUpd);
         pushedCount += 1;
       }
     }
@@ -363,7 +433,10 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
       const delAt = String(delRecMap[id] || '');
       const remote = remoteRecMap[id];
       const remoteUpd = remote ? String(remote.updatedAt || '') : '';
-      if (!remote || (!remote.deleted && delAt >= remoteUpd)) {
+      const needsPushDel = remote
+        ? (!remote.deleted && delAt >= remoteUpd)
+        : (cursor.pushedDelRecs[id] !== delAt);
+      if (needsPushDel) {
         await upsertDoc(recCol, `${familyCode}__${id}`, {
           recordId: id,
           familyCode,
@@ -371,11 +444,14 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           updatedAt: delAt,
           deleted: true
         }, writerId);
+        cursor.pushedDelRecs[id] = delAt;
+        delete cursor.pushedRecVersions[id];
+        nextRecCursor = maxIsoString(nextRecCursor, delAt);
         pushedCount += 1;
       }
     }
 
-    // 5. 上传本地新增照片并推送本地宝宝日记
+    // 5. 增量上传本地新增/修改的宝宝日记
     for (let i = 0; i < localState.diaries.length; i += 1) {
       let d = localState.diaries[i];
       const up = await uploadPendingPhotosForItem(d, 'diary', familyCode, wxRef);
@@ -386,18 +462,20 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           cloudPhotoMap: up.cloudPhotoMap
         });
         localState.diaries[i] = d;
-        stateMutated = true;
       }
 
-      const docId = `${familyCode}__${d.id}`;
+      const localUpd = String(d.updatedAt || d.createdAt || new Date().toISOString());
+      const versionKey = makeItemVersionKey(localUpd, d.cloudPhotos);
       const remote = remoteDiaryMap[d.id];
-      const localUpd = String(d.updatedAt || d.createdAt || '');
       const remoteUpd = remote ? String(remote.updatedAt || '') : '';
       const remoteCloudStr = JSON.stringify((remote && remote.payload && remote.payload.cloudPhotos) || []);
       const localCloudStr = JSON.stringify(d.cloudPhotos || []);
-      const needsPhotoSync = !remote || (localCloudStr !== remoteCloudStr && localUpd >= remoteUpd);
+      const needsPush = remote
+        ? (remote.deleted || localUpd > remoteUpd || (localCloudStr !== remoteCloudStr && localUpd >= remoteUpd))
+        : (cursor.pushedDiaryVersions[d.id] !== versionKey);
 
-      if (!remote || remote.deleted || localUpd > remoteUpd || needsPhotoSync) {
+      if (needsPush) {
+        const docId = `${familyCode}__${d.id}`;
         await upsertDoc(diaryCol, docId, {
           diaryId: d.id,
           familyCode,
@@ -412,9 +490,12 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
             createdAt: d.createdAt,
             updatedAt: d.updatedAt
           },
-          updatedAt: d.updatedAt || d.createdAt || new Date().toISOString(),
+          updatedAt: localUpd,
           deleted: false
         }, writerId);
+        cursor.pushedDiaryVersions[d.id] = versionKey;
+        delete cursor.pushedDelDiaries[d.id];
+        nextDiaryCursor = maxIsoString(nextDiaryCursor, localUpd);
         pushedCount += 1;
       }
     }
@@ -424,7 +505,10 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
       const delAt = String(delDiaryMap[id] || '');
       const remote = remoteDiaryMap[id];
       const remoteUpd = remote ? String(remote.updatedAt || '') : '';
-      if (!remote || (!remote.deleted && delAt >= remoteUpd)) {
+      const needsPushDel = remote
+        ? (!remote.deleted && delAt >= remoteUpd)
+        : (cursor.pushedDelDiaries[id] !== delAt);
+      if (needsPushDel) {
         await upsertDoc(diaryCol, `${familyCode}__${id}`, {
           diaryId: id,
           familyCode,
@@ -432,16 +516,26 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
           updatedAt: delAt,
           deleted: true
         }, writerId);
+        cursor.pushedDelDiaries[id] = delAt;
+        delete cursor.pushedDiaryVersions[id];
+        nextDiaryCursor = maxIsoString(nextDiaryCursor, delAt);
         pushedCount += 1;
       }
     }
 
-    if (stateMutated) {
-      Storage.saveState(localState, customStorage);
-    }
+    // 6. 保存本次同步游标，下一次进入直接走增量拉取
+    const fallbackNow = new Date().toISOString();
+    cursor.lastRecUpdatedAt = nextRecCursor || fallbackNow;
+    cursor.lastDiaryUpdatedAt = nextDiaryCursor || fallbackNow;
+    saveFamilyCursor(localState, familyCode, cursor);
+    Storage.saveState(localState, customStorage);
+
+    const isIncremental = recFetch.incremental || diaryFetch.incremental;
 
     return {
       ok: true,
+      syncMode: isIncremental ? 'incremental' : 'full',
+      pulledRawCount: remoteRecRows.length + remoteDiaryRows.length,
       addedCount: recMerge.addedCount,
       updatedCount: recMerge.updatedCount,
       deletedCount: recMerge.deletedCount || 0,
