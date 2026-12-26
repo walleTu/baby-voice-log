@@ -50,7 +50,7 @@
     <view wx:if="{{cloudStatusMsg}}" class="cloud-msg {{cloudStatusOk ? 'ok' : 'err'}}">{{cloudStatusMsg}}</view>
 
     <view class="two-col" style="margin-bottom: 14rpx;">
-      <view class="btn-primary" bindtap="onSaveAndSyncCloud">{{cloudForm.enabled ? '立即与云端同步' : '保存并开启云同步'}}</view>
+      <view class="btn-primary" bindtap="onSaveAndSyncCloud">{{syncing ? '同步中...' : (cloudForm.enabled ? '立即与云端同步' : '保存并开启云同步')}}</view>
       <button class="btn-secondary share-btn" open-type="share">转发给家人</button>
     </view>
 

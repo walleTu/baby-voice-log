@@ -13,22 +13,48 @@ function getFileExtension(filePath) {
   return m ? `.${m[1].toLowerCase()}` : '.jpg';
 }
 
+function formatCloudErrorMessage(err) {
+  const raw = String((err && (err.errMsg || err.message || err.errCode)) || '').trim();
+  if (/not exist|collection/i.test(raw)) {
+    return '已连上云开发，但未找到数据表。请确认在「文档型数据库」新建了 baby_sync_records 和 baby_sync_diaries。';
+  }
+  if (/env|INVALID_ENV|-501000|init first|Cloud API isn't enabled/i.test(raw)) {
+    return `未找到对应的云环境（${raw || '请检查环境 ID'}）。请点开下方「首次使用自动同步」，把云开发控制台左上角带随机后缀的完整环境 ID（如 walletu-xxxx）填进去后再试。`;
+  }
+  if (/permission|auth|denied/i.test(raw)) {
+    return `云端权限不足（${raw}）。请检查两个表的权限是否为「读取全部数据，修改本人数据」。`;
+  }
+  return raw ? `同步失败：${raw}` : '云端同步遇到网络或环境配置问题，请稍后重试';
+}
+
 function getDatabase(envId, customWx) {
   const wxRef = customWx || (typeof wx !== 'undefined' ? wx : null);
   if (!wxRef || !wxRef.cloud) return null;
-  return envId ? wxRef.cloud.database({ env: envId }) : wxRef.cloud.database();
+  const cleanEnv = String(envId || '').trim();
+  if (typeof wxRef.cloud.init === 'function') {
+    try {
+      wxRef.cloud.init({
+        env: cleanEnv || wxRef.cloud.DYNAMIC_CURRENT_ENV || undefined,
+        traceUser: true
+      });
+    } catch (_err) {
+      // 已初始化或自定义 mock 环境忽略 init 异常
+    }
+  }
+  return cleanEnv ? wxRef.cloud.database({ env: cleanEnv }) : wxRef.cloud.database();
 }
 
 async function fetchAllByFamily(col, familyCode) {
-  const MAX_LIMIT = 100;
+  // 微信小程序客户端数据库单次查询上限为 20 条，必须按 20 条分页拉取，否则超过 20 条后新记录永远拉不到
+  const MAX_LIMIT = 20;
   let all = [];
   let skip = 0;
-  while (true) {
+  for (let page = 0; page < 200; page += 1) {
     const res = await col.where({ familyCode }).skip(skip).limit(MAX_LIMIT).get();
     const list = (res && res.data) || [];
     all = all.concat(list);
     if (list.length < MAX_LIMIT) break;
-    skip += MAX_LIMIT;
+    skip += list.length;
   }
   return all;
 }
@@ -188,25 +214,18 @@ function buildRecordCloudPayload(rec, cloudPhotos) {
 async function testCloudConnection(cloudCfg, customWx) {
   const cfg = cloudCfg || {};
   if (!cfg.familyCode || !String(cfg.familyCode).trim()) {
-    return { ok: false, message: '请先填写家庭同步码（比如 BABY-2026）' };
-  }
-  const db = getDatabase(cfg.envId, customWx);
-  if (!db) {
-    return { ok: false, message: '当前未开通微信云开发，请先在微信开发者工具顶部点“云开发”开通免费环境。' };
+    return { ok: false, message: '请先填写家庭同步暗号（比如 TU-2026）' };
   }
   try {
+    const db = getDatabase(cfg.envId, customWx);
+    if (!db) {
+      return { ok: false, message: '当前未开通微信云开发，请先在微信开发者工具顶部点“云开发”开通免费环境。' };
+    }
     await db.collection(RECORD_COLLECTION).limit(1).get();
     await db.collection(DIARY_COLLECTION).limit(1).get();
     return { ok: true, message: '微信云开发连接成功！记录、日记和照片都能双端同步。' };
   } catch (err) {
-    const msg = (err && (err.errMsg || err.message)) || '';
-    if (/not exist|collection/i.test(msg)) {
-      return {
-        ok: false,
-        message: '已连上云开发，但缺少数据集合。请在云开发控制台「文档型数据库」新建 baby_sync_records 和 baby_sync_diaries（保持默认权限“读取全部数据，修改本人数据”即可）。'
-      };
-    }
-    return { ok: false, message: `连接云开发失败：${msg || '请检查环境 ID 和网络'}` };
+    return { ok: false, message: formatCloudErrorMessage(err) };
   }
 }
 
@@ -214,18 +233,18 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
   const cfg = cloudCfg || {};
   const familyCode = String(cfg.familyCode || '').trim();
   if (!familyCode) {
-    return { ok: false, message: '请先填写家庭同步码' };
+    return { ok: false, message: '请先填写家庭同步暗号' };
   }
   const wxRef = customWx || (typeof wx !== 'undefined' ? wx : null);
-  const db = getDatabase(cfg.envId, wxRef);
-  if (!db) {
-    return { ok: false, message: '未检测到微信云开发能力' };
-  }
-
-  const recCol = db.collection(RECORD_COLLECTION);
-  const diaryCol = db.collection(DIARY_COLLECTION);
 
   try {
+    const db = getDatabase(cfg.envId, wxRef);
+    if (!db) {
+      return { ok: false, message: '未检测到微信云开发能力，请先确认小程序已开通云开发并升级基础库' };
+    }
+
+    const recCol = db.collection(RECORD_COLLECTION);
+    const diaryCol = db.collection(DIARY_COLLECTION);
     // 1. 拉取并合并日常记录（同一条记录如被家人跨账号编辑产生多版本，自动按最新更新时间合并）
     const remoteRecRows = await fetchAllByFamily(recCol, familyCode);
     const remoteRecMap = reduceLatestRemoteRows(remoteRecRows, 'recordId');
@@ -425,15 +444,16 @@ async function syncAllWithCloud(cloudCfg, customStorage, customWx) {
       ok: true,
       addedCount: recMerge.addedCount,
       updatedCount: recMerge.updatedCount,
+      deletedCount: recMerge.deletedCount || 0,
       diaryAdded: diaryMerge.diaryAdded,
       diaryUpdated: diaryMerge.diaryUpdated,
+      diaryDeleted: diaryMerge.diaryDeleted || 0,
       pushedCount,
       photosUploaded,
       photosCached
     };
   } catch (err) {
-    const msg = (err && (err.errMsg || err.message)) || '云端同步遇到网络或权限问题';
-    return { ok: false, message: msg };
+    return { ok: false, message: formatCloudErrorMessage(err) };
   }
 }
 

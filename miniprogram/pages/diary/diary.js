@@ -110,10 +110,27 @@ Page({
     const app = getApp();
     if (app && typeof app.triggerBackgroundSync === 'function') {
       app.triggerBackgroundSync().then((res) => {
-        if (res && res.ok && (res.diaryAdded > 0 || res.diaryUpdated > 0)) {
+        if (res && res.ok && (res.diaryAdded > 0 || res.diaryUpdated > 0 || res.diaryDeleted > 0 || res.photosCached > 0)) {
           this.refreshDiaries();
         }
       });
+    }
+  },
+
+  async onPullDownRefresh() {
+    const app = getApp();
+    try {
+      if (app && typeof app.triggerBackgroundSync === 'function') {
+        const res = await app.triggerBackgroundSync();
+        this.refreshDiaries();
+        if (res && res.ok) {
+          wx.showToast({ title: '日记已同步最新', icon: 'success' });
+        } else if (res && !res.ok) {
+          wx.showToast({ title: '同步失败，请去同步设置查看原因', icon: 'none' });
+        }
+      }
+    } finally {
+      wx.stopPullDownRefresh();
     }
   },
 

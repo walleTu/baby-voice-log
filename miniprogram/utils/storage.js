@@ -932,6 +932,7 @@ function mergeDiaries(incomingDiaries, incomingDeletedDiaries, customStorage) {
 
   let diaryAdded = 0;
   let diaryUpdated = 0;
+  let diaryDeleted = 0;
 
   (incomingDiaries || []).forEach((rawD) => {
     const inc = normalizeDiary(rawD);
@@ -955,13 +956,14 @@ function mergeDiaries(incomingDiaries, incomingDeletedDiaries, customStorage) {
     const existing = localMap[id];
     if (existing && String(deletedMap[id]) >= String(existing.updatedAt || existing.createdAt || '')) {
       delete localMap[id];
+      diaryDeleted += 1;
     }
   });
 
   state.diaries = sortDiaries(Object.values(localMap));
   state.deletedDiaries = deletedMap;
   saveState(state, customStorage);
-  return { state, diaryAdded, diaryUpdated };
+  return { state, diaryAdded, diaryUpdated, diaryDeleted };
 }
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

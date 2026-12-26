@@ -546,6 +546,106 @@ async function runCloudTests() {
 
   passed += 1;
   console.log('PASS: 微信云默认权限（读取全部、仅改本人）下的双账号互改与互删同步');
+
+  // 严格模拟微信客户端单次 limit 最多返回 20 条（验证 >20 条分页拉取不丢今日新记录 + 异常兜底不静默）
+  {
+    const sharedDb = { baby_sync_records: {}, baby_sync_diaries: {} };
+    const makeCappedWx = () => ({
+      cloud: {
+        init() {},
+        database() {
+          return {
+            collection(name) {
+              const bucket = sharedDb[name];
+              return {
+                limit(l) { return { get: async () => ({ data: Object.values(bucket).slice(0, Math.min(l, 20)) }) }; },
+                where(q) {
+                  return {
+                    skip(s) {
+                      return {
+                        limit(l) {
+                          const realLimit = Math.min(l, 20); // 微信客户端硬上限 20 条
+                          return {
+                            get: async () => ({
+                              data: Object.values(bucket)
+                                .filter((d) => !q.familyCode || d.familyCode === q.familyCode)
+                                .slice(s, s + realLimit)
+                            })
+                          };
+                        }
+                      };
+                    }
+                  };
+                },
+                doc(id) {
+                  return {
+                    get: async () => {
+                      if (!bucket[id]) throw new Error('not found');
+                      return { data: bucket[id] };
+                    },
+                    update: async ({ data }) => {
+                      bucket[id] = Object.assign({}, bucket[id], data);
+                      return { stats: { updated: 1 } };
+                    }
+                  };
+                },
+                add: async ({ data }) => {
+                  const id = data._id;
+                  bucket[id] = Object.assign({}, data, { _id: id });
+                  return { _id: id };
+                }
+              };
+            }
+          };
+        }
+      }
+    });
+
+    const cfg = { enabled: true, envId: '', familyCode: 'BIG-FAM' };
+    const cappedWx = makeCappedWx();
+    const phoneA = createMockStorage();
+    const phoneB = createMockStorage();
+    const batch25 = [];
+    for (let i = 1; i <= 25; i += 1) {
+      const hh = String(Math.floor(i / 2)).padStart(2, '0');
+      const mm = i % 2 === 0 ? '00' : '30';
+      batch25.push({
+        id: `bulk_${i}`,
+        date: i <= 20 ? '2026-12-25' : '2026-12-26',
+        time: `${hh}:${mm}`,
+        category: 'water',
+        item: `温开水#${i}`,
+        amount: `${20 + i}ml`
+      });
+    }
+    Storage.addRecords(batch25, phoneA);
+    const pushRes = await Cloud.syncAllWithCloud(cfg, phoneA, cappedWx);
+    assert.strictEqual(pushRes.ok, true);
+    assert.strictEqual(pushRes.pushedCount, 25);
+
+    const pullRes = await Cloud.syncAllWithCloud(cfg, phoneB, cappedWx);
+    assert.strictEqual(pullRes.ok, true);
+    assert.strictEqual(pullRes.addedCount, 25);
+    const phoneBRecs = Storage.loadState(phoneB).records;
+    assert.strictEqual(phoneBRecs.length, 25);
+    assert.ok(phoneBRecs.some((r) => r.date === '2026-12-26' && r.item === '温开水#25'));
+
+    // database() 抛异常时必须友好返回错误对象，绝不能未捕获导致按钮“点不动没反应”
+    const brokenWx = {
+      cloud: {
+        init() {},
+        database() {
+          throw new Error("Cloud API isn't enabled, please call wx.cloud.init first");
+        }
+      }
+    };
+    const errRes = await Cloud.syncAllWithCloud(cfg, phoneB, brokenWx);
+    assert.strictEqual(errRes.ok, false);
+    assert.ok(errRes.message.includes('环境 ID'));
+  }
+
+  passed += 1;
+  console.log('PASS: 微信客户端20条上限分页拉取（25条跨天完整同步）与异常友好提示');
   console.log(`\n小程序核心模块共通过 ${passed} 项测试`);
 }
 

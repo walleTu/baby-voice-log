@@ -21,6 +21,7 @@ Page({
     },
     cloudStatusMsg: '',
     cloudStatusOk: true,
+    syncing: false,
     babyName: '宝宝',
     birthDate: '',
     reqOptions: []
@@ -37,7 +38,9 @@ Page({
     const reqSet = new Set(s.requiredCategories || ['diet', 'water', 'sleep']);
     this._draftFamilyCode = cs.familyCode || '';
     this._draftEnvId = cs.envId || '';
-    this.setData({
+    const app = getApp();
+    const bgErr = (app && !app.globalData.lastSyncOk && app.globalData.lastSyncMessage) ? app.globalData.lastSyncMessage : '';
+    const patch = {
       cloudForm: {
         enabled: Boolean(cs.enabled),
         envId: cs.envId || '',
@@ -46,7 +49,12 @@ Page({
       babyName: s.babyName || '宝宝',
       birthDate: s.birthDate || '',
       reqOptions: REQ_ITEMS.map((it) => ({ id: it.id, label: it.label, checked: reqSet.has(it.id) }))
-    });
+    };
+    if (bgErr && !this.data.cloudStatusMsg) {
+      patch.cloudStatusOk = false;
+      patch.cloudStatusMsg = `上次自动同步未成功：${bgErr}`;
+    }
+    this.setData(patch);
   },
 
   onCopyRecentSyncCode() {
@@ -274,24 +282,32 @@ Page({
   },
 
   async onTestCloud() {
+    if (this.data.syncing) return;
     const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
     const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
     const form = Object.assign({}, this.data.cloudForm, { familyCode: code, envId });
-    this.setData({ cloudForm: form });
+    this.setData({ cloudForm: form, syncing: true, cloudStatusOk: true, cloudStatusMsg: '正在测试云端连接...' });
     Storage.updateSettings({ cloudSync: form });
-    const app = getApp();
-    if (form.envId && typeof wx !== 'undefined' && wx.cloud) {
-      try {
-        wx.cloud.init({ env: form.envId, traceUser: true });
-      } catch (_err) {}
-    } else if (app) {
-      app.initCloud();
+    wx.showLoading({ title: '测试连接中...' });
+    try {
+      const app = getApp();
+      if (app) app.initCloud(true);
+      const res = await Cloud.testCloudConnection(form);
+      const hm = Parser.formatTimeHM(new Date());
+      this.setData({ cloudStatusOk: res.ok, cloudStatusMsg: `[${hm}] ${res.message}` });
+      wx.showToast({ title: res.ok ? '连接成功' : '连接未成功，请看下方提示', icon: res.ok ? 'success' : 'none' });
+    } catch (err) {
+      const msg = (err && (err.errMsg || err.message)) || '测试连接出现异常';
+      this.setData({ cloudStatusOk: false, cloudStatusMsg: msg });
+      wx.showToast({ title: '连接出错，请看提示', icon: 'none' });
+    } finally {
+      wx.hideLoading();
+      this.setData({ syncing: false });
     }
-    const res = await Cloud.testCloudConnection(form);
-    this.setData({ cloudStatusOk: res.ok, cloudStatusMsg: res.message });
   },
 
   async onSaveAndSyncCloud() {
+    if (this.data.syncing) return;
     const code = String(this._draftFamilyCode !== undefined ? this._draftFamilyCode : (this.data.cloudForm.familyCode || '')).trim();
     const envId = String(this._draftEnvId !== undefined ? this._draftEnvId : (this.data.cloudForm.envId || '')).trim();
     if (!code) {
@@ -306,22 +322,51 @@ Page({
     });
     this._draftFamilyCode = code;
     this._draftEnvId = envId;
-    this.setData({ cloudForm: form });
+    this.setData({
+      cloudForm: form,
+      syncing: true,
+      cloudStatusOk: true,
+      cloudStatusMsg: '正在与云端双向同步，请稍候...'
+    });
     Storage.updateSettings({ cloudSync: form });
+    wx.showLoading({ title: '正在同步...' });
 
-    const app = getApp();
-    if (app) app.initCloud();
-    const res = await Cloud.syncAllWithCloud(form);
-    if (res.ok) {
-      const photoInfo = (res.photosUploaded || res.photosCached)
-        ? `，照片上传${res.photosUploaded || 0}张/缓存${res.photosCached || 0}张`
-        : '';
-      this.setData({
-        cloudStatusOk: true,
-        cloudStatusMsg: `同步成功！新增${res.addedCount}条记录、${res.diaryAdded}篇日记，上传${res.pushedCount}项${photoInfo}`
-      });
-    } else {
-      this.setData({ cloudStatusOk: false, cloudStatusMsg: res.message });
+    try {
+      const app = getApp();
+      if (app) app.initCloud(true);
+      const res = await Cloud.syncAllWithCloud(form);
+      const hm = Parser.formatTimeHM(new Date());
+      if (res && res.ok) {
+        if (app) {
+          app.globalData.lastSyncOk = true;
+          app.globalData.lastSyncMessage = '';
+          app.globalData.syncStatusText = `云端已同步 (${code})`;
+        }
+        const photoInfo = (res.photosUploaded || res.photosCached)
+          ? `，照片上传${res.photosUploaded || 0}张/缓存${res.photosCached || 0}张`
+          : '';
+        const changeSummary = `新增${res.addedCount}条记录、更新${res.updatedCount || 0}条、${res.diaryAdded}篇日记，上传${res.pushedCount}项${photoInfo}`;
+        this.setData({
+          cloudStatusOk: true,
+          cloudStatusMsg: `[${hm}] 同步成功！${changeSummary}`
+        });
+        wx.showToast({ title: '同步完成', icon: 'success' });
+      } else {
+        const errMsg = (res && res.message) || '同步失败，请检查网络或环境 ID';
+        if (app) {
+          app.globalData.lastSyncOk = false;
+          app.globalData.lastSyncMessage = errMsg;
+        }
+        this.setData({ cloudStatusOk: false, cloudStatusMsg: `[${hm}] ${errMsg}` });
+        wx.showToast({ title: '同步未成功，请看提示', icon: 'none' });
+      }
+    } catch (err) {
+      const msg = (err && (err.errMsg || err.message)) || '同步出现异常';
+      this.setData({ cloudStatusOk: false, cloudStatusMsg: msg });
+      wx.showToast({ title: '同步出错，请看提示', icon: 'none' });
+    } finally {
+      wx.hideLoading();
+      this.setData({ syncing: false });
     }
   },
 

@@ -402,10 +402,33 @@ Page({
     this.refreshView();
     if (app && typeof app.triggerBackgroundSync === 'function') {
       app.triggerBackgroundSync().then((res) => {
-        if (res && res.ok && (res.addedCount > 0 || res.updatedCount > 0 || res.deletedCount > 0)) {
+        if (res && res.ok && (res.addedCount > 0 || res.updatedCount > 0 || res.deletedCount > 0 || res.photosCached > 0)) {
           this.refreshView();
         }
       });
+    }
+  },
+
+  async onPullDownRefresh() {
+    const app = getApp();
+    try {
+      if (app && typeof app.triggerBackgroundSync === 'function') {
+        const res = await app.triggerBackgroundSync();
+        this.refreshView();
+        if (res && res.ok) {
+          const totalChanges = (res.addedCount || 0) + (res.updatedCount || 0) + (res.deletedCount || 0);
+          wx.showToast({
+            title: totalChanges > 0 ? `已同步 ${totalChanges} 条更新` : '已是最新记录',
+            icon: 'success'
+          });
+        } else if (res && !res.ok) {
+          wx.showToast({ title: '同步失败，请去同步设置查看原因', icon: 'none' });
+        } else {
+          wx.showToast({ title: '已刷新（未开启云同步）', icon: 'none' });
+        }
+      }
+    } finally {
+      wx.stopPullDownRefresh();
     }
   },
 

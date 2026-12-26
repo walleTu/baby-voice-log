@@ -5,8 +5,13 @@ App({
   globalData: {
     selectedDate: '',
     cloudReady: false,
-    syncStatusText: ''
+    syncStatusText: '',
+    lastSyncOk: true,
+    lastSyncMessage: ''
   },
+
+  _syncInFlight: null,
+  _syncPending: false,
 
   onLaunch(options) {
     const Parser = require('./utils/parser.js');
@@ -23,23 +28,24 @@ App({
       Storage.updateSettings({ cloudSync });
     }
 
-    this.initCloud();
+    this.initCloud(true);
   },
 
-  initCloud() {
+  initCloud(forceInit) {
     const st = Storage.loadState();
     const cs = (st.settings && st.settings.cloudSync) || {};
-    if (typeof wx !== 'undefined' && wx.cloud && cs.enabled) {
+    if (typeof wx !== 'undefined' && wx.cloud && (forceInit || cs.enabled)) {
       try {
+        const cleanEnv = String(cs.envId || '').trim();
         wx.cloud.init({
-          env: cs.envId || undefined,
+          env: cleanEnv || wx.cloud.DYNAMIC_CURRENT_ENV || undefined,
           traceUser: true
         });
         this.globalData.cloudReady = true;
       } catch (_err) {
         this.globalData.cloudReady = false;
       }
-    } else {
+    } else if (!cs.enabled) {
       this.globalData.cloudReady = false;
     }
   },
@@ -48,12 +54,39 @@ App({
     const st = Storage.loadState();
     const cs = (st.settings && st.settings.cloudSync) || {};
     if (!cs.enabled || !cs.familyCode) return null;
-    if (!this.globalData.cloudReady) this.initCloud();
-    if (!this.globalData.cloudReady) return null;
-    const res = await Cloud.syncAllWithCloud(cs);
-    if (res && res.ok) {
-      this.globalData.syncStatusText = `云端已同步 (${cs.familyCode})`;
+    if (this._syncInFlight) {
+      this._syncPending = true;
+      return this._syncInFlight;
     }
-    return res;
+    this.initCloud(true);
+    const run = async () => {
+      try {
+        const res = await Cloud.syncAllWithCloud(cs);
+        if (res && res.ok) {
+          this.globalData.lastSyncOk = true;
+          this.globalData.syncStatusText = `云端已同步 (${cs.familyCode})`;
+          this.globalData.lastSyncMessage = '';
+        } else if (res && !res.ok) {
+          this.globalData.lastSyncOk = false;
+          this.globalData.lastSyncMessage = res.message || '自动同步失败';
+        }
+        return res;
+      } catch (err) {
+        const msg = (err && (err.errMsg || err.message)) || '自动同步失败';
+        this.globalData.lastSyncOk = false;
+        this.globalData.lastSyncMessage = msg;
+        return { ok: false, message: msg };
+      } finally {
+        this._syncInFlight = null;
+        if (this._syncPending) {
+          this._syncPending = false;
+          setTimeout(() => {
+            this.triggerBackgroundSync();
+          }, 150);
+        }
+      }
+    };
+    this._syncInFlight = run();
+    return this._syncInFlight;
   }
 });

@@ -27,6 +27,13 @@ Page({
       this.setData({ selectedDate: app.globalData.selectedDate });
     }
     this.refreshTrace();
+    if (app && typeof app.triggerBackgroundSync === 'function') {
+      app.triggerBackgroundSync().then((res) => {
+        if (res && res.ok && (res.addedCount > 0 || res.updatedCount > 0 || res.deletedCount > 0)) {
+          this.refreshTrace();
+        }
+      });
+    }
   },
 
   refreshTrace() {
