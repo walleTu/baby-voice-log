@@ -125,6 +125,7 @@
     qaDate: document.getElementById('qaDate'),
     qaTime: document.getElementById('qaTime'),
     qaTimeLabel: document.getElementById('qaTimeLabel'),
+    qaNightHint: document.getElementById('qaNightHint'),
     qaModeSwitchBar: document.getElementById('qaModeSwitchBar'),
     qaRepeatBar: document.getElementById('qaRepeatBar'),
     qaDynamicBody: document.getElementById('qaDynamicBody'),
@@ -562,7 +563,7 @@
     els.emptyDailyState.classList.add('hidden');
     els.dailyTableBody.innerHTML = records.map((r) => {
       const meta = Parser.CATEGORY_META[r.category] || Parser.CATEGORY_META.other;
-      const timeStr = Storage.formatRecordTimeDisplay(r);
+      const timeStr = Storage.formatRecordTimeDisplay(r, selectedDate);
       const isIncomplete = r.missingFields && r.missingFields.length > 0;
       const statusText = Storage.formatRecordStatusDisplay(r);
       const newBadge = r.isNewFood ? '<span class="new-food-tag">新</span>' : '';
@@ -991,10 +992,31 @@
       rec.endTime = addMinutesToHM(time, rec.durationMinutes);
     }
     Storage.addRecords([rec]);
+    selectedDate = Storage.getRecordEffectiveDay(rec) || date;
     if (closeModal) els.quickAddModal.classList.add('hidden');
     renderAll();
     scheduleCloudSync();
-    showToast(`已照着再记：${rec.item}${rec.amount ? ` ${rec.amount}` : ''}`);
+    const crossHint = selectedDate !== date ? `（已归入${selectedDate.slice(5)}夜间）` : '';
+    showToast(`已照着再记：${rec.item}${rec.amount ? ` ${rec.amount}` : ''}${crossHint}`);
+  }
+
+  function updateQaNightHint() {
+    if (!els.qaNightHint) return;
+    const cfg = QUICK_CONFIG[quickAddMode];
+    if (!cfg || (cfg.category !== 'sleep' && cfg.category !== 'nightWake')) {
+      els.qaNightHint.classList.add('hidden');
+      els.qaNightHint.textContent = '';
+      return;
+    }
+    const sample = { category: cfg.category, date: els.qaDate.value || selectedDate, time: els.qaTime.value || '' };
+    if (Storage.isCrossMidnightNightRecord(sample)) {
+      const effDay = Storage.getRecordEffectiveDay(sample);
+      els.qaNightHint.textContent = `🌙 凌晨0~6点的睡觉/夜醒按前晚统计，本条将归入 ${effDay} 夜间（显示为“次日 ${sample.time}”）`;
+      els.qaNightHint.classList.remove('hidden');
+    } else {
+      els.qaNightHint.classList.add('hidden');
+      els.qaNightHint.textContent = '';
+    }
   }
 
   function openQuickAdd(mode) {
@@ -1005,6 +1027,7 @@
     els.qaDate.value = selectedDate;
     els.qaTime.value = Parser.formatTimeHM(new Date());
     els.qaTimeLabel.textContent = cfg.timeLabel || '时间';
+    updateQaNightHint();
 
     // 成对入口顶部切换
     let switchHtml = '';
@@ -1318,7 +1341,9 @@
     const record = buildQuickAddRecordFromDraft(cfg);
 
     Storage.addRecords([record]);
-    selectedDate = record.date;
+    const effDay = Storage.getRecordEffectiveDay(record) || record.date;
+    const isCross = effDay !== record.date;
+    selectedDate = effDay;
     activeSupplementRecordId = null;
     if (keepOpen) {
       quickAddDraft.note = '';
@@ -1332,13 +1357,13 @@
       renderQuickAddBody();
       renderAll();
       scheduleCloudSync();
-      showToast(`已记入：${record.item}，可继续记下一条`);
+      showToast(isCross ? `已归入 ${effDay.slice(5)} 夜间，可继续记下一条` : `已记入：${record.item}，可继续记下一条`);
       return;
     }
     els.quickAddModal.classList.add('hidden');
     renderAll();
     scheduleCloudSync();
-    showToast(`已记入：${record.item}${record.amount ? ` ${record.amount}` : ''}`);
+    showToast(isCross ? `已归入 ${effDay.slice(5)} 夜间（次日 ${record.time}）` : `已记入：${record.item}${record.amount ? ` ${record.amount}` : ''}`);
   }
 
   /* ---------- 口语/文本输入解析 ---------- */
@@ -1422,7 +1447,7 @@
     scheduleCloudSync();
 
     if (res.added.length > 0 && res.added[0].date) {
-      selectedDate = res.added[0].date;
+      selectedDate = Storage.getRecordEffectiveDay(res.added[0]) || res.added[0].date;
     }
 
     const firstIncomplete = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
@@ -1904,7 +1929,10 @@
       }
     });
 
+    els.qaDate.addEventListener('change', updateQaNightHint);
+
     els.qaTime.addEventListener('change', () => {
+      updateQaNightHint();
       const cfg = QUICK_CONFIG[quickAddMode];
       if (cfg && cfg.isSleep && quickAddDraft.amount && quickAddDraft.amount !== '还在睡(计时)') {
         const mins = parseChineseDurationLabel(normalizeQuickAmountValue(cfg, quickAddDraft.amount));
@@ -2411,7 +2439,7 @@
       const res = Storage.addRecords(toAdd);
       const firstInc = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
       activeSupplementRecordId = firstInc ? firstInc.id : null;
-      selectedDate = toAdd[0].date || baseDate;
+      selectedDate = Storage.getRecordEffectiveDay(toAdd[0]) || toAdd[0].date || baseDate;
       els.batchModal.classList.add('hidden');
       renderAll();
       scheduleCloudSync();
@@ -2504,8 +2532,9 @@
 
       const tempParsed = category === 'symptom' ? Parser.parseTemperature(amount) : null;
 
+      const editedDate = els.editDate.value || selectedDate;
       Storage.updateRecord(id, {
-        date: els.editDate.value || selectedDate,
+        date: editedDate,
         category,
         time,
         endTime,
@@ -2521,10 +2550,12 @@
         note: els.editNote.value.trim()
       });
 
+      const effDay = Storage.getRecordEffectiveDay({ date: editedDate, category, time }) || editedDate;
+      selectedDate = effDay;
       els.editModal.classList.add('hidden');
       renderAll();
       scheduleCloudSync();
-      showToast('记录已更新');
+      showToast(effDay !== editedDate ? `已更新（归入 ${effDay.slice(5)} 夜间）` : '记录已更新');
     });
 
     els.editPhotoInput.addEventListener('change', async (e) => {
@@ -2571,11 +2602,11 @@
         rec.endTime = addMinutesToHM(time, durationMinutes);
       }
       Storage.addRecords([rec]);
-      selectedDate = date;
+      selectedDate = Storage.getRecordEffectiveDay(rec) || date;
       els.editModal.classList.add('hidden');
       renderAll();
       scheduleCloudSync();
-      showToast(`已照此再记 (${time})`);
+      showToast(selectedDate !== date ? `已归入 ${selectedDate.slice(5)} 夜间` : `已照此再记 (${time})`);
     });
 
     els.btnDeleteRecord.addEventListener('click', () => {
@@ -2772,8 +2803,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v13')) {
-          sessionStorage.setItem('sw_reloaded_v13', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v14')) {
+          sessionStorage.setItem('sw_reloaded_v14', '1');
           window.location.reload();
         }
       });

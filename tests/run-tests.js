@@ -483,6 +483,51 @@ async function runCloudSyncTests() {
 
   passed += 1;
   console.log('PASS: 各类别快捷弹窗「一次记多条」默认类型批量拆解');
+
+  // 跨零点睡觉与夜醒按凌晨6点分界归属前一天晚上（其他类别仍按真实日期）
+  {
+    const nightRecs = [
+      { id: 'n_sleep_eve', date: '2026-12-25', time: '21:00', endTime: '07:00', durationMinutes: 600, category: 'sleep', item: '夜觉', amount: '10小时' },
+      { id: 'n_wake_1', date: '2026-12-26', time: '01:30', durationMinutes: 15, category: 'nightWake', item: '夜醒(哭闹)', amount: '15分钟' },
+      { id: 'n_wake_2', date: '2026-12-26', time: '04:20', durationMinutes: 10, category: 'nightWake', item: '夜醒(喝奶)', amount: '10分钟' },
+      { id: 'n_late_sleep', date: '2026-12-26', time: '00:20', endTime: '06:20', durationMinutes: 360, category: 'sleep', item: '夜觉', amount: '6小时' },
+      { id: 'n_milk_am', date: '2026-12-26', time: '04:25', category: 'diet', item: '夜奶', amount: '120ml' },
+      { id: 'n_temp_am', date: '2026-12-26', time: '02:00', category: 'symptom', item: '发烧', amount: '38.5℃', temperature: 38.5 },
+      { id: 'n_sleep_6am', date: '2026-12-26', time: '06:00', endTime: '07:00', durationMinutes: 60, category: 'sleep', item: '小睡', amount: '1小时' }
+    ];
+
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[0]), '2026-12-25');
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[1]), '2026-12-25');
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[3]), '2026-12-25');
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[4]), '2026-12-26'); // 夜奶仍按真实日期
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[5]), '2026-12-26'); // 体温仍按真实日期
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[6]), '2026-12-26'); // 06:00整归当天
+
+    const sum25 = Storage.summarizeDay(nightRecs, '2026-12-25', ['diet', 'water', 'sleep']);
+    assert.strictEqual(sum25.nightWakeCount, 2);
+    assert.strictEqual(sum25.sleepCount, 2);
+    assert.strictEqual(sum25.dayRecords[0].id, 'n_sleep_eve');
+    assert.strictEqual(sum25.dayRecords[sum25.dayRecords.length - 1].id, 'n_wake_2');
+    assert.strictEqual(Storage.formatRecordTimeDisplay(nightRecs[1], '2026-12-25'), '次日 01:30');
+    assert.strictEqual(Storage.formatRecordTimeDisplay(nightRecs[0], '2026-12-25'), '21:00-次日07:00');
+
+    const sum26 = Storage.summarizeDay(nightRecs, '2026-12-26', ['diet', 'water', 'sleep']);
+    assert.strictEqual(sum26.nightWakeCount, 0);
+    assert.strictEqual(sum26.totalMilkMl, 120);
+    assert.strictEqual(sum26.maxTemp, 38.5);
+    assert.strictEqual(sum26.sleepCount, 1);
+
+    // 语音连说“昨晚9点睡了，凌晨1点半夜醒15分钟” -> 自动推进为次日凌晨真实日期，统一归入昨晚
+    const parsedChain = Parser.parseUtterance('昨晚9点睡了8小时，凌晨1点半夜醒15分钟', { now: new Date('2026-12-26T09:00:00') });
+    assert.strictEqual(parsedChain.records.length, 2);
+    assert.strictEqual(parsedChain.records[0].date, '2026-12-25');
+    assert.strictEqual(parsedChain.records[1].date, '2026-12-26');
+    assert.strictEqual(Storage.getRecordEffectiveDay(parsedChain.records[0]), '2026-12-25');
+    assert.strictEqual(Storage.getRecordEffectiveDay(parsedChain.records[1]), '2026-12-25');
+  }
+
+  passed += 1;
+  console.log('PASS: 跨零点睡觉与夜醒按凌晨6点分界归属前晚（其他类别保持真实日期）');
   console.log(`\n共通过 ${passed} 项测试`);
 }
 

@@ -993,3 +993,14 @@
   line-height: 66rpx;
   font-size: 24rpx;
 }
+
+.qa-night-hint {
+  margin: -4rpx 0 14rpx;
+  padding: 10rpx 14rpx;
+  border-radius: 14rpx;
+  background: #F5F1FF;
+  border: 2rpx solid #DDD4FA;
+  color: #5B3FA8;
+  font-size: 21rpx;
+  line-height: 1.45;
+}

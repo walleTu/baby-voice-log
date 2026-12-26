@@ -787,6 +787,39 @@ async function runCloudTests() {
 
   passed += 1;
   console.log('PASS: 双向真增量同步（首次全量建游标 + 后续仅拉/仅传新变更，旧25条零重复读取上传）');
+
+  // 跨零点睡觉与夜醒按凌晨6点分界归属前一天晚上（其他类别仍按真实日期）
+  {
+    const nightRecs = [
+      { id: 'mp_sleep_eve', date: '2026-12-25', time: '21:00', endTime: '07:00', durationMinutes: 600, category: 'sleep', item: '夜觉', amount: '10小时' },
+      { id: 'mp_wake_1', date: '2026-12-26', time: '01:30', durationMinutes: 15, category: 'nightWake', item: '夜醒(哭闹)', amount: '15分钟' },
+      { id: 'mp_milk_am', date: '2026-12-26', time: '02:00', category: 'diet', item: '夜奶', amount: '120ml' },
+      { id: 'mp_sleep_6am', date: '2026-12-26', time: '06:00', endTime: '07:00', durationMinutes: 60, category: 'sleep', item: '小睡', amount: '1小时' }
+    ];
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[0]), '2026-12-25');
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[1]), '2026-12-25');
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[2]), '2026-12-26');
+    assert.strictEqual(Storage.getRecordEffectiveDay(nightRecs[3]), '2026-12-26');
+
+    const sum25 = Storage.summarizeDay(nightRecs, '2026-12-25', ['diet', 'water', 'sleep']);
+    assert.strictEqual(sum25.nightWakeCount, 1);
+    assert.strictEqual(sum25.sleepCount, 1);
+    assert.strictEqual(sum25.dayRecords[1].id, 'mp_wake_1');
+    assert.strictEqual(Storage.formatRecordTimeDisplay(nightRecs[1], '2026-12-25'), '次日 01:30');
+
+    const sum26 = Storage.summarizeDay(nightRecs, '2026-12-26', ['diet', 'water', 'sleep']);
+    assert.strictEqual(sum26.nightWakeCount, 0);
+    assert.strictEqual(sum26.totalMilkMl, 120);
+
+    const parsedChain = Parser.parseUtterance('昨晚9点睡了8小时，凌晨1点半夜醒15分钟', { now: new Date('2026-12-26T09:00:00') });
+    assert.strictEqual(parsedChain.records.length, 2);
+    assert.strictEqual(parsedChain.records[0].date, '2026-12-25');
+    assert.strictEqual(parsedChain.records[1].date, '2026-12-26');
+    assert.strictEqual(Storage.getRecordEffectiveDay(parsedChain.records[1]), '2026-12-25');
+  }
+
+  passed += 1;
+  console.log('PASS: 跨零点睡觉与夜醒按凌晨6点分界归属前晚（其他类别保持真实日期）');
   console.log(`\n小程序核心模块共通过 ${passed} 项测试`);
 }
 

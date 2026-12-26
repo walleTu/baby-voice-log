@@ -143,7 +143,11 @@
       if (hour >= 1 && hour <= 10) return hour + 12;
       return hour;
     }
-    if (period === '午后' || period === '下午' || period === '傍晚' || period === '晚上' || period === '夜间') {
+    if (
+      period === '午后' || period === '下午' || period === '傍晚' ||
+      period === '晚上' || period === '夜间' ||
+      period === '昨晚' || period === '昨夜' || period === '前晚' || period === '今晚' || period === '今夜'
+    ) {
       if (hour >= 1 && hour <= 11) return hour + 12;
       return hour;
     }
@@ -178,15 +182,15 @@
   }
 
   function hasExplicitDate(text) {
-    return /(?:前天|昨天|昨日|今天|今日|\d{1,2}月\d{1,2}[日号])/.test(text);
+    return /(?:前天|前晚|昨天|昨日|昨晚|昨夜|今天|今日|今晚|今夜|\d{1,2}月\d{1,2}[日号])/.test(text);
   }
 
   function parseDateOffset(text, nowDate) {
     const base = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
     const baseYMD = formatDateYMD(base);
-    if (/前天/.test(text)) return addDaysYMD(baseYMD, -2);
-    if (/昨天|昨日/.test(text)) return addDaysYMD(baseYMD, -1);
-    if (/今天|今日/.test(text)) return baseYMD;
+    if (/前天|前晚/.test(text)) return addDaysYMD(baseYMD, -2);
+    if (/昨天|昨日|昨晚|昨夜/.test(text)) return addDaysYMD(baseYMD, -1);
+    if (/今天|今日|今晚|今夜/.test(text)) return baseYMD;
     const mdMatch = String(text).match(/(\d{1,2})月(\d{1,2})[日号]/);
     if (mdMatch) {
       const m = Number(mdMatch[1]);
@@ -201,7 +205,7 @@
   function parseTimeAndRange(text, nowDate) {
     const now = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
 
-    const rangeRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?\s*(?:宝宝)?\s*(?:午睡|小睡|夜觉|睡觉|户外|玩)?\s*(?:到|至|~|—|-|睡到|一直睡到|玩到)\s*(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
+    const rangeRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|昨晚|昨夜|前晚|今晚|今夜|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?\s*(?:宝宝)?\s*(?:午睡|小睡|夜觉|睡觉|户外|玩)?\s*(?:到|至|~|—|-|睡到|一直睡到|玩到)\s*(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|昨晚|昨夜|前晚|今晚|今夜|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
     const rangeMatch = text.match(rangeRegex);
     if (rangeMatch) {
       const p1 = rangeMatch[1] || '';
@@ -250,7 +254,7 @@
       }
     }
 
-    const singleRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
+    const singleRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|昨晚|昨夜|前晚|今晚|今夜|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
     const singleMatch = text.match(singleRegex);
     if (singleMatch) {
       const period = singleMatch[1] || '';
@@ -841,8 +845,17 @@
     let pendingTimeOnly = null;
 
     for (const clause of clauses) {
-      if (hasExplicitDate(clause)) {
+      const explicitDate = hasExplicitDate(clause);
+      if (explicitDate) {
         currentDateYMD = parseDateOffset(clause, nowDate);
+      } else if (records.length > 0) {
+        const prevRec = records[records.length - 1];
+        const prevHourMatch = String(prevRec.time || '').match(/^(\d{1,2}):/);
+        const clauseTime = parseTimeAndRange(clause, nowDate);
+        const curHourMatch = String(clauseTime.startTime || '').match(/^(\d{1,2}):/);
+        if (prevHourMatch && curHourMatch && Number(prevHourMatch[1]) >= 18 && Number(curHourMatch[1]) < 6) {
+          currentDateYMD = addDaysYMD(prevRec.date || currentDateYMD, 1);
+        }
       }
       let parsed = parseSingleClause(clause, nowDate, currentDateYMD);
 

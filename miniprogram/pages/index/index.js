@@ -277,6 +277,7 @@ Page({
     quickAddTitle: '',
     qaDate: '',
     qaTime: '',
+    qaNightHint: '',
     qaTimeLabel: '时间',
     qaIsSymptom: false,
     qaIsSleep: false,
@@ -479,7 +480,7 @@ Page({
         const meta = Parser.CATEGORY_META[r.category] || Parser.CATEGORY_META.other;
         return Object.assign({}, r, {
           badgeClass: meta.badgeClass,
-          timeDisplay: Storage.formatRecordTimeDisplay(r),
+          timeDisplay: Storage.formatRecordTimeDisplay(r, date),
           amountDisplay: r.amount || (r.inProgress ? '进行中' : '待补充'),
           statusDisplay: Storage.formatRecordStatusDisplay(r),
           hasMissing: Boolean(r.missingFields && r.missingFields.length > 0),
@@ -682,7 +683,8 @@ Page({
     const res = Storage.addRecords(parsed.records);
     this.setData({ utteranceText: '' });
     if (res.added.length > 0 && res.added[0].date) {
-      this.setData({ selectedDate: res.added[0].date });
+      const effDay = Storage.getRecordEffectiveDay(res.added[0]);
+      this.setData({ selectedDate: effDay || res.added[0].date });
     }
     const firstInc = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
     this.activeSupplementId = firstInc ? firstInc.id : null;
@@ -740,11 +742,13 @@ Page({
     }
     Storage.addRecords([nextRec]);
     this.activeSupplementId = null;
+    const effDay = Storage.getRecordEffectiveDay(nextRec) || date;
     if (closeModal) {
-      this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '', selectedDate: date });
+      this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '', selectedDate: effDay });
     }
     this.syncAfterChange();
-    wx.showToast({ title: `已再记 ${src.item}${src.amount ? ' ' + src.amount : ''}`, icon: 'success' });
+    const crossHint = effDay !== date ? `（已归入${effDay.slice(5)}夜间）` : '';
+    wx.showToast({ title: `已再记 ${src.item}${crossHint}`, icon: 'success' });
   },
 
   findLastRecordForMode(mode) {
@@ -853,6 +857,7 @@ Page({
       quickAddTitle: cfg.title,
       qaDate: this.data.selectedDate,
       qaTime: nowTime,
+      qaNightHint: this.buildQaNightHint(cfg.category, this.data.selectedDate, nowTime),
       qaTimeLabel: cfg.timeLabel || '时间',
       qaIsSymptom: false,
       qaIsSleep: Boolean(cfg.isSleep),
@@ -885,11 +890,30 @@ Page({
     this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '' });
   },
 
-  onQaDateChange(e) { this.setData({ qaDate: e.detail.value }); },
+  buildQaNightHint(category, dateStr, timeStr) {
+    if (category !== 'sleep' && category !== 'nightWake') return '';
+    const sample = { category, date: dateStr, time: timeStr };
+    if (!Storage.isCrossMidnightNightRecord(sample)) return '';
+    const effDay = Storage.getRecordEffectiveDay(sample);
+    return `🌙 凌晨0~6点的睡觉/夜醒按前晚统计，本条将归入 ${effDay} 夜间（显示为“次日 ${timeStr}”）`;
+  },
+
+  onQaDateChange(e) {
+    const newDate = e.detail.value;
+    const cfg = QUICK_CONFIG[this.data.quickAddMode];
+    this.setData({
+      qaDate: newDate,
+      qaNightHint: this.buildQaNightHint(cfg ? cfg.category : '', newDate, this.data.qaTime)
+    });
+  },
 
   onQaTimeChange(e) {
     const newTime = e.detail.value;
-    const patch = { qaTime: newTime };
+    const cfg = QUICK_CONFIG[this.data.quickAddMode];
+    const patch = {
+      qaTime: newTime,
+      qaNightHint: this.buildQaNightHint(cfg ? cfg.category : '', this.data.qaDate, newTime)
+    };
     if (this.data.qaIsSleep && this.data.qaAmount && this.data.qaAmount !== '还在睡(计时)') {
       const mins = parseDurationLabel(this.data.qaAmount);
       if (mins > 0) patch.qaWakeTime = addMinutesToHM(newTime, mins);
@@ -1186,24 +1210,32 @@ Page({
     const record = this.buildQuickAddRecord(cfg);
     Storage.addRecords([record]);
     this.activeSupplementId = null;
+    const effDay = Storage.getRecordEffectiveDay(record) || record.date;
+    const isCross = effDay !== record.date;
     if (keepOpen) {
       this.setData({
         qaNote: '',
         qaPhotos: [],
         qaNewFood: false,
-        selectedDate: record.date,
+        selectedDate: effDay,
         qaLastRepeat: {
           record,
           label: `${record.item}${record.amount ? ' · ' + record.amount : ''}`
         }
       });
       this.syncAfterChange();
-      wx.showToast({ title: `已记入 ${record.item}，可继续下一笔`, icon: 'success' });
+      wx.showToast({
+        title: isCross ? `已归入${effDay.slice(5)}夜间，可继续记` : `已记入 ${record.item}，可继续下一笔`,
+        icon: 'success'
+      });
       return;
     }
-    this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '', selectedDate: record.date });
+    this.setData({ showQuickAdd: false, qaManageMode: false, qaAddingField: '', selectedDate: effDay });
     this.syncAfterChange();
-    wx.showToast({ title: '已记入表格', icon: 'success' });
+    wx.showToast({
+      title: isCross ? `已归入${effDay.slice(5)}夜间` : '已记入表格',
+      icon: 'success'
+    });
   },
 
   onConfirmQuickAdd() {
@@ -1328,9 +1360,10 @@ Page({
       photos: (f.category === 'diaper' || f.category === 'symptom') ? (Array.isArray(f.photos) ? f.photos : []) : [],
       note: String(f.note || '').trim()
     });
-    this.setData({ showEdit: false });
+    const effDay = Storage.getRecordEffectiveDay({ date: f.date, category: f.category, time: f.time || '' }) || f.date;
+    this.setData({ showEdit: false, selectedDate: effDay });
     this.syncAfterChange();
-    wx.showToast({ title: '已更新', icon: 'success' });
+    wx.showToast({ title: effDay !== f.date ? `已更新（归入${effDay.slice(5)}夜间）` : '已更新', icon: 'success' });
   },
 
   onDeleteEditRecord() {
@@ -1362,9 +1395,10 @@ Page({
       rec.endTime = addMinutesToHM(time, durationMinutes);
     }
     Storage.addRecords([rec]);
-    this.setData({ showEdit: false, selectedDate: date });
+    const effDay = Storage.getRecordEffectiveDay(rec) || date;
+    this.setData({ showEdit: false, selectedDate: effDay });
     this.syncAfterChange();
-    wx.showToast({ title: `已照此再记 (${time})`, icon: 'success' });
+    wx.showToast({ title: effDay !== date ? `已归入${effDay.slice(5)}夜间` : `已照此再记 (${time})`, icon: 'success' });
   },
 
   /* ---------- 一次记多条（批量手动/语音拆解） ---------- */
@@ -1631,7 +1665,8 @@ Page({
     const res = Storage.addRecords(toAdd);
     const firstInc = res.added.find((r) => r.missingFields && r.missingFields.length > 0);
     this.activeSupplementId = firstInc ? firstInc.id : null;
-    this.setData({ showBatch: false, selectedDate: toAdd[0].date || baseDate });
+    const firstEffDay = Storage.getRecordEffectiveDay(toAdd[0]) || toAdd[0].date || baseDate;
+    this.setData({ showBatch: false, selectedDate: firstEffDay });
     this.syncAfterChange();
     wx.showToast({
       title: `已一次记入 ${toAdd.length} 条记录`,

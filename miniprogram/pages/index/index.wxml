@@ -243,6 +243,8 @@
         </view>
       </view>
 
+      <view wx:if="{{qaNightHint}}" class="qa-night-hint">{{qaNightHint}}</view>
+
       <block wx:if="{{qaIsSymptom}}">
         <view class="field">
           <view class="field-lbl-row">

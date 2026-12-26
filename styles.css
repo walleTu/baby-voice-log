@@ -1784,3 +1784,14 @@ html, body {
   grid-template-columns: 1fr 1.15fr;
   gap: 8px;
 }
+
+.qa-night-hint {
+  margin: -2px 0 4px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #F5F1FF;
+  border: 1px solid #DDD4FA;
+  color: #5B3FA8;
+  font-size: 12px;
+  line-height: 1.45;
+}

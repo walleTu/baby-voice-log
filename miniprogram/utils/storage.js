@@ -356,6 +356,24 @@ function resetQuickOptions(mode, customStorage) {
   return state;
 }
 
+const NIGHT_SLEEP_CUTOFF_HOUR = 6; // 凌晨 00:00~05:59 的睡觉和夜醒归入前一天晚上统计
+
+function isCrossMidnightNightRecord(rec) {
+  if (!rec || (rec.category !== 'sleep' && rec.category !== 'nightWake')) return false;
+  const m = String(rec.time || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return false;
+  const hour = Number(m[1]);
+  return Number.isFinite(hour) && hour >= 0 && hour < NIGHT_SLEEP_CUTOFF_HOUR;
+}
+
+function getRecordEffectiveDay(rec) {
+  if (!rec || !rec.date) return '';
+  if (isCrossMidnightNightRecord(rec)) {
+    return Parser.addDaysYMD(rec.date, -1);
+  }
+  return rec.date;
+}
+
 function extractMlNumber(amountText) {
   if (!amountText) return 0;
   const match = String(amountText).match(/(\d+(?:\.\d+)?)\s*ml/i);
@@ -367,7 +385,7 @@ function summarizeDay(records, dateYMD, requiredCategories) {
     ? requiredCategories
     : DEFAULT_SETTINGS.requiredCategories;
 
-  const dayRecords = sortRecords(records.filter((r) => r.date === dateYMD));
+  const dayRecords = sortChronologicalAsc(records.filter((r) => getRecordEffectiveDay(r) === dateYMD));
 
   let totalMilkMl = 0;
   let dietCount = 0;
@@ -512,7 +530,7 @@ function summarizeDay(records, dateYMD, requiredCategories) {
 }
 
 function summarizeAllDays(records, requiredCategories) {
-  const dateSet = new Set(records.map((r) => r.date).filter(Boolean));
+  const dateSet = new Set(records.map((r) => getRecordEffectiveDay(r)).filter(Boolean));
   const dates = Array.from(dateSet).sort((a, b) => b.localeCompare(a));
   return dates.map((d) => summarizeDay(records, d, requiredCategories));
 }
@@ -664,7 +682,10 @@ function getLastRepeatableRecord(records) {
 function buildSymptomTrace(records, targetDateYMD) {
   const startYMD = Parser.addDaysYMD(targetDateYMD, -2);
   const windowRecords = sortChronologicalAsc(
-    records.filter((r) => r.date >= startYMD && r.date <= targetDateYMD)
+    records.filter((r) => {
+      const eff = getRecordEffectiveDay(r);
+      return (r.date >= startYMD && r.date <= targetDateYMD) || (eff >= startYMD && eff <= targetDateYMD);
+    })
   );
 
   const medicines = windowRecords.filter((r) => r.category === 'medicine');
@@ -738,14 +759,19 @@ function buildSymptomTrace(records, targetDateYMD) {
   };
 }
 
-function formatRecordTimeDisplay(r) {
+function formatRecordTimeDisplay(r, viewDateYMD) {
+  const isNextDay = Boolean(viewDateYMD && r && r.date && r.date !== viewDateYMD);
+  const prefix = isNextDay ? '次日 ' : '';
   if (r.category === 'sleep') {
-    if (r.time && r.endTime) return `${r.time}-${r.endTime}`;
-    if (r.time && r.inProgress) return `${r.time} 睡着`;
-    if (r.time) return `${r.time}-待补`;
-    if (r.endTime) return `待补-${r.endTime}`;
+    if (r.time && r.endTime) {
+      const endCross = !isNextDay && r.endTime < r.time ? '次日' : '';
+      return `${prefix}${r.time}-${endCross}${r.endTime}`;
+    }
+    if (r.time && r.inProgress) return `${prefix}${r.time} 睡着`;
+    if (r.time) return `${prefix}${r.time}-待补`;
+    if (r.endTime) return `${prefix}待补-${r.endTime}`;
   }
-  return r.time || '待补充';
+  return r.time ? `${prefix}${r.time}` : '待补充';
 }
 
 function formatRecordStatusDisplay(r) {
@@ -773,7 +799,7 @@ function buildShareText(records, dateYMD, requiredCategories, babyName) {
     lines.push('暂无记录');
   } else {
     summary.dayRecords.forEach((r) => {
-      lines.push(`${formatRecordTimeDisplay(r)} | ${r.categoryLabel} | ${r.item || '待补'} ${r.amount || ''}`.trim());
+      lines.push(`${formatRecordTimeDisplay(r, dateYMD)} | ${r.categoryLabel} | ${r.item || '待补'} ${r.amount || ''}`.trim());
     });
   }
   return lines.join('\n');
@@ -1139,7 +1165,7 @@ function getSampleRecords(dateYMD) {
     { date: yest, category: 'sleep', time: '13:30', endTime: '15:30', durationMinutes: 120, item: '午睡', amount: '2小时', rawText: '昨天下午1点半睡到3点半' },
     { date: yest, category: 'outdoor', time: '16:30', durationMinutes: 45, item: '公园户外', amount: '45分钟', rawText: '昨天下午四点半去公园玩了45分钟' },
     { date: yest, category: 'diaper', time: '18:00', item: '大便(金黄/正常)', amount: '1次', rawText: '昨天傍晚6点大便一次金黄正常' },
-    { date: d, category: 'nightWake', time: '02:30', item: '夜醒(哭闹)', amount: '20分钟', durationMinutes: 20, rawText: '今天凌晨两点半夜醒哭闹20分钟' },
+    { date: Parser.addDaysYMD(d, 1), category: 'nightWake', time: '02:30', item: '夜醒(哭闹)', amount: '20分钟', durationMinutes: 20, rawText: '凌晨两点半夜醒哭闹20分钟' },
     { date: d, category: 'diet', time: '07:30', item: '配方奶', amount: '120ml', rawText: '早上七点半喝了120毫升配方奶' },
     { date: d, category: 'symptom', time: '09:00', item: '发烧、流鼻涕', amount: '38.6℃', temperature: 38.6, rawText: '早上九点发烧38.6度流鼻涕' },
     { date: d, category: 'medicine', time: '09:15', item: '美林', amount: '5ml', rawText: '九点十五喂了5毫升美林' },
@@ -1165,6 +1191,8 @@ module.exports = {
   addQuickOption,
   removeQuickOption,
   resetQuickOptions,
+  getRecordEffectiveDay,
+  isCrossMidnightNightRecord,
   summarizeDay,
   summarizeAllDays,
   buildComparisonReport,
