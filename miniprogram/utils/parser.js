@@ -130,24 +130,33 @@
     return 0;
   }
 
+  const PERIOD_PATTERN = '早上|早晨|清晨|上午|今早|昨早|早起|中午|午后|下午|傍晚|晚上|夜间|晚间|夜里|昨晚|昨夜|前晚|前夜|大前晚|今晚|今夜|半夜|凌晨';
+
   function applyPeriodToHour(hour, period) {
     if (!Number.isFinite(hour)) return hour;
     if (!period) return hour;
     if (period === '凌晨' || period === '半夜') {
       return hour === 12 ? 0 : hour;
     }
-    if (period === '早上' || period === '早晨' || period === '清晨' || period === '上午') {
+    if (period === '早上' || period === '早晨' || period === '清晨' || period === '上午' || period === '今早' || period === '昨早' || period === '早起') {
       return hour === 12 ? 0 : hour;
     }
     if (period === '中午') {
       if (hour >= 1 && hour <= 10) return hour + 12;
       return hour;
     }
+    if (period === '夜里') {
+      if (hour === 12) return 0;
+      if (hour >= 7 && hour <= 11) return hour + 12;
+      return hour;
+    }
     if (
       period === '午后' || period === '下午' || period === '傍晚' ||
-      period === '晚上' || period === '夜间' ||
-      period === '昨晚' || period === '昨夜' || period === '前晚' || period === '今晚' || period === '今夜'
+      period === '晚上' || period === '夜间' || period === '晚间' ||
+      period === '昨晚' || period === '昨夜' || period === '前晚' || period === '前夜' || period === '大前晚' ||
+      period === '今晚' || period === '今夜'
     ) {
+      if (hour === 12 && !/^(午后|下午|傍晚)$/.test(period)) return 0;
       if (hour >= 1 && hour <= 11) return hour + 12;
       return hour;
     }
@@ -182,19 +191,45 @@
   }
 
   function hasExplicitDate(text) {
-    return /(?:前天|前晚|昨天|昨日|昨晚|昨夜|今天|今日|今晚|今夜|\d{1,2}月\d{1,2}[日号])/.test(text);
+    return /(?:大前天|大前晚|前天|前晚|前夜|昨天|昨日|昨晚|昨夜|昨早|昨儿|今天|今日|今晚|今夜|今早|(?:\d+|[一二两三四五六七八九十]+)\s*天前|\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|(?:^|\s)\d{1,2}[-\/]\d{1,2}(?=\s|$|早|上|中|下|傍|晚|夜|凌|半)|\d{1,2}月\d{1,2}[日号])/.test(text);
   }
 
   function parseDateOffset(text, nowDate) {
     const base = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
     const baseYMD = formatDateYMD(base);
-    if (/前天|前晚/.test(text)) return addDaysYMD(baseYMD, -2);
-    if (/昨天|昨日|昨晚|昨夜/.test(text)) return addDaysYMD(baseYMD, -1);
-    if (/今天|今日|今晚|今夜/.test(text)) return baseYMD;
-    const mdMatch = String(text).match(/(\d{1,2})月(\d{1,2})[日号]/);
+    const s = String(text || '');
+    if (/大前天|大前晚/.test(s)) return addDaysYMD(baseYMD, -3);
+    if (/前天|前晚|前夜/.test(s)) return addDaysYMD(baseYMD, -2);
+    if (/昨天|昨日|昨晚|昨夜|昨早|昨儿/.test(s)) return addDaysYMD(baseYMD, -1);
+    if (/今天|今日|今晚|今夜|今早/.test(s)) return baseYMD;
+    const daysAgoMatch = s.match(/(\d+|[一二两三四五六七八九十]+)\s*天前/);
+    if (daysAgoMatch) {
+      const n = chineseIntToNumber(daysAgoMatch[1]);
+      if (Number.isFinite(n) && n > 0 && n <= 365) {
+        return addDaysYMD(baseYMD, -n);
+      }
+    }
+    const ymdMatch = s.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+    if (ymdMatch) {
+      const y = Number(ymdMatch[1]);
+      const m = Number(ymdMatch[2]);
+      const d = Number(ymdMatch[3]);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${pad2(m)}-${pad2(d)}`;
+      }
+    }
+    const mdMatch = s.match(/(\d{1,2})月(\d{1,2})[日号]/);
     if (mdMatch) {
       const m = Number(mdMatch[1]);
       const d = Number(mdMatch[2]);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${base.getFullYear()}-${pad2(m)}-${pad2(d)}`;
+      }
+    }
+    const slashMd = s.match(/(?:^|\s)(\d{1,2})[-\/](\d{1,2})(?=\s|$|早|上|中|下|傍|晚|夜|凌|半)/);
+    if (slashMd) {
+      const m = Number(slashMd[1]);
+      const d = Number(slashMd[2]);
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         return `${base.getFullYear()}-${pad2(m)}-${pad2(d)}`;
       }
@@ -205,7 +240,9 @@
   function parseTimeAndRange(text, nowDate) {
     const now = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
 
-    const rangeRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|昨晚|昨夜|前晚|今晚|今夜|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?\s*(?:宝宝)?\s*(?:午睡|小睡|夜觉|睡觉|户外|玩)?\s*(?:到|至|~|—|-|睡到|一直睡到|玩到)\s*(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|昨晚|昨夜|前晚|今晚|今夜|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
+    const rangeRegex = new RegExp(
+      `(${PERIOD_PATTERN})?\\s*(\\d{1,2}|[一二两三四五六七八九十]{1,3})\\s*(?:[点时]|[:：])\\s*(\\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?\\s*(?:宝宝)?\\s*(?:午睡|小睡|夜觉|睡觉|户外|玩)?\\s*(?:到|至|~|—|-|睡到|一直睡到|玩到)\\s*(?:今天|今日|次日|第二天|明天)?\\s*(${PERIOD_PATTERN})?\\s*(\\d{1,2}|[一二两三四五六七八九十]{1,3})\\s*(?:[点时]|[:：])\\s*(\\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?`
+    );
     const rangeMatch = text.match(rangeRegex);
     if (rangeMatch) {
       const p1 = rangeMatch[1] || '';
@@ -229,7 +266,8 @@
       if (startTime && endTime) {
         let diff = timeToMinutes(endTime) - timeToMinutes(startTime);
         if (diff <= 0) diff += 1440;
-        return { startTime, endTime, durationMinutes: diff, matchedText: rangeMatch[0] };
+        const midnightNextDay = Boolean(h1Raw === 12 && h1 === 0 && /^(晚上|夜间|晚间|夜里|昨晚|昨夜|前晚|前夜|大前晚|今晚|今夜)$/.test(p1));
+        return { startTime, endTime, durationMinutes: diff, midnightNextDay, matchedText: rangeMatch[0] };
       }
     }
 
@@ -254,7 +292,9 @@
       }
     }
 
-    const singleRegex = /(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|昨晚|昨夜|前晚|今晚|今夜|半夜|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:[点时]|[:：])\s*(\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?/;
+    const singleRegex = new RegExp(
+      `(${PERIOD_PATTERN})?\\s*(\\d{1,2}|[一二两三四五六七八九十]{1,3})\\s*(?:[点时]|[:：])\\s*(\\d{1,2}|半|三刻|一刻|刻|[一二三四五六七八九十]{1,3})?分?`
+    );
     const singleMatch = text.match(singleRegex);
     if (singleMatch) {
       const period = singleMatch[1] || '';
@@ -264,7 +304,8 @@
         const h = applyPeriodToHour(hRaw, period);
         const hm = buildHM(h, mRaw);
         if (hm) {
-          return { startTime: hm, endTime: '', durationMinutes: 0, matchedText: singleMatch[0] };
+          const midnightNextDay = Boolean(hRaw === 12 && h === 0 && /^(晚上|夜间|晚间|夜里|昨晚|昨夜|前晚|前夜|大前晚|今晚|今夜)$/.test(period));
+          return { startTime: hm, endTime: '', durationMinutes: 0, midnightNextDay, matchedText: singleMatch[0] };
         }
       }
     }
@@ -363,10 +404,14 @@
       cleaned = cleaned.replace(matchedTimeText, ' ');
     }
     cleaned = cleaned
-      .replace(/(今天|今日|昨天|昨日|前天)/g, ' ')
+      .replace(/(大前天|大前晚|前天|前晚|前夜|昨天|昨日|昨晚|昨夜|昨早|昨儿|今天|今日|今晚|今夜|今早)/g, ' ')
+      .replace(/(\d+|[一二两三四五六七八九十]+)\s*天前/g, ' ')
+      .replace(/\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}/g, ' ')
+      .replace(/\d{1,2}月\d{1,2}[日号]/g, ' ')
+      .replace(/(?:^|\s)\d{1,2}[-\/]\d{1,2}(?=\s|$)/g, ' ')
       .replace(/(刚才|刚刚|这会儿|现在)/g, ' ')
       .replace(/(\d+|半|[一二两三四五六七八九十]+)\s*个?\s*(?:分钟|分|小时|钟头)\s*前/g, ' ')
-      .replace(/(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)/g, ' ')
+      .replace(/(早上|早晨|清晨|上午|早起|中午|午后|下午|傍晚|晚上|夜间|晚间|夜里|半夜|凌晨)/g, ' ')
       .replace(/(?:小?宝宝|孩子|小朋友|娃)/g, ' ')
       .replace(/(?:第一次吃|首次吃|新加的?|新尝试的?|新辅食)/g, ' ')
       .replace(/(\d+(?:\.\d+)?|[一二两三四五六七八九十百]+)\s*(?:毫升|ml|ML)/g, ' ')
@@ -696,8 +741,11 @@
     let cleaned = String(text || '');
     if (matchedTimeText) cleaned = cleaned.replace(matchedTimeText, ' ');
     return cleaned
-      .replace(/(今天|今日|昨天|昨日|前天|刚才|刚刚|这会儿|现在)/g, ' ')
-      .replace(/(早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)/g, ' ')
+      .replace(/(大前天|大前晚|前天|前晚|前夜|昨天|昨日|昨晚|昨夜|昨早|昨儿|今天|今日|今晚|今夜|今早|刚才|刚刚|这会儿|现在)/g, ' ')
+      .replace(/(\d+|[一二两三四五六七八九十]+)\s*天前/g, ' ')
+      .replace(/\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}/g, ' ')
+      .replace(/\d{1,2}月\d{1,2}[日号]/g, ' ')
+      .replace(/(早上|早晨|清晨|上午|早起|中午|午后|下午|傍晚|晚上|夜间|晚间|夜里|半夜|凌晨)/g, ' ')
       .replace(/[，,。；;！!\s]+/g, '')
       .trim();
   }
@@ -709,7 +757,10 @@
     const explicitCategory = detectCategory(text);
     const category = explicitCategory || (forcedCategory && CATEGORY_META[forcedCategory] ? forcedCategory : '');
     const timeInfo = parseTimeAndRange(text, nowDate);
-    const dateYMD = sharedDateYMD || parseDateOffset(text, nowDate);
+    let dateYMD = sharedDateYMD || parseDateOffset(text, nowDate);
+    if (timeInfo.midnightNextDay && dateYMD) {
+      dateYMD = addDaysYMD(dateYMD, 1);
+    }
 
     if (!category) {
       const amountOnly = text.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十百半]+)\s*(?:毫升|ml|ML|克|g|G|碗|勺|个|次|小时|分钟|度|℃|°C|袋|包|粒|颗|片|滴)/);
@@ -822,8 +873,8 @@
       .replace(/(然后|接着|随后|后来|之后|另外|顺便)/g, '，')
       .replace(/还有(?=\s*(?:今天|今日|昨天|昨日|前天|早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨|\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]|喝|喂|吃|睡|醒|夜|拉|尿|换|去|户|晒|散|发|量|测|咳|流))/g, '，')
       .replace(/((?:\d+(?:\.\d+)?|[一二三四五六七八九十]+)\s*(?:度|℃|°C)\s*\d?)\s*(?=(?:喂了?|吃了?|喝了?|用了?|贴了?|大便|小便|睡|量|测))/g, '$1，')
-      .replace(/(\d+(?:\.\d+)?\s*(?:ml|ML|毫升|g|G|克|小时|分钟|次|碗|小碗|大碗|袋|包|粒|颗|片|滴)|半碗|半袋|几口)\s*(?=(?:今天|今日|昨天|昨日|前天|早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨|\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]|喝水|喂水|喝奶|喂奶|吃奶|吃饭|吃辅食|吃了|喂了|睡了|睡到|睡觉|午睡|小睡|夜觉|夜醒|半夜醒|大便|小便|拉臭臭|拉粑粑|换尿不湿|去公园|户外|晒太阳|散步|发烧|发热|低烧|高烧|量体温|测体温|咳嗽|流鼻涕|吃美林|喂美林|吃药|喂药))/g, '$1，')
-      .replace(/([^到至~—\-从天日号昨今前\s])\s+(?=(?:早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|半夜|凌晨)?\s*(?:\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]))/g, '$1，')
+      .replace(/(\d+(?:\.\d+)?\s*(?:ml|ML|毫升|g|G|克|小时|分钟|次|碗|小碗|大碗|袋|包|粒|颗|片|滴)|半碗|半袋|几口)\s*(?=(?:大前天|大前晚|前天|前晚|昨天|昨日|昨晚|昨夜|今天|今日|今晚|早上|早晨|清晨|上午|中午|午后|下午|傍晚|晚上|夜间|晚间|夜里|半夜|凌晨|\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]|喝水|喂水|喝奶|喂奶|吃奶|吃饭|吃辅食|吃了|喂了|睡了|睡到|睡觉|午睡|小睡|夜觉|夜醒|半夜醒|大便|小便|拉臭臭|拉粑粑|换尿不湿|去公园|户外|晒太阳|散步|发烧|发热|低烧|高烧|量体温|测体温|咳嗽|流鼻涕|吃美林|喂美林|吃药|喂药))/g, '$1，')
+      .replace(/([^到至~—\-从天日号昨今前早晨午晚夜上间里半\d\s])\s+(?=(?:早上|早晨|清晨|上午|今早|昨早|早起|中午|午后|下午|傍晚|晚上|夜间|晚间|夜里|昨晚|昨夜|前晚|今晚|半夜|凌晨)?\s*(?:\d{1,2}\s*(?:[:：]|[点时])|[一二两三四五六七八九十]{1,3}\s*[点时]))/g, '$1，')
       .split(/[，,]+/)
       .map((s) => s.trim())
       .filter(Boolean);

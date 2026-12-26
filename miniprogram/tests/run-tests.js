@@ -820,6 +820,39 @@ async function runCloudTests() {
 
   passed += 1;
   console.log('PASS: 跨零点睡觉与夜醒按凌晨6点分界归属前晚（其他类别保持真实日期）');
+
+  // 口语日期（昨天/前天/大前天/N天前/12-24/昨晚/前晚）与带空格24小时制换算验证
+  {
+    const baseNow = new Date('2026-12-26T09:11:00');
+    const c1 = Parser.parseUtterance('昨天下午 3:30 喝奶 150ml', { now: baseNow }).records[0];
+    assert.strictEqual(c1.date, '2026-12-25');
+    assert.strictEqual(c1.time, '15:30');
+
+    const c2 = Parser.parseUtterance('前天 晚上 7:40 吃美林 5ml', { now: baseNow }).records[0];
+    assert.strictEqual(c2.date, '2026-12-24');
+    assert.strictEqual(c2.time, '19:40');
+
+    const c3 = Parser.parseUtterance('大前天下午4点吃美林5ml', { now: baseNow }).records[0];
+    assert.strictEqual(c3.date, '2026-12-23');
+    assert.strictEqual(c3.time, '16:00');
+
+    const c4 = Parser.parseUtterance('昨天晚上8点睡到今天早上7点', { now: baseNow }).records[0];
+    assert.strictEqual(c4.date, '2026-12-25');
+    assert.strictEqual(c4.time, '20:00');
+    assert.strictEqual(c4.endTime, '07:00');
+    assert.strictEqual(c4.durationMinutes, 660);
+
+    const c5 = Parser.parseUtterance('昨晚 9 点半睡觉', { now: baseNow }).records[0];
+    assert.strictEqual(c5.date, '2026-12-25');
+    assert.strictEqual(c5.time, '21:30');
+
+    const c6 = Parser.parseUtterance('昨天夜里11点喝奶120ml', { now: baseNow }).records[0];
+    assert.strictEqual(c6.date, '2026-12-25');
+    assert.strictEqual(c6.time, '23:00');
+  }
+
+  passed += 1;
+  console.log('PASS: 口语日期（昨天/前天/大前天/N天前）与24小时制换算（含空格与跨天睡到）');
   console.log(`\n小程序核心模块共通过 ${passed} 项测试`);
 }
 

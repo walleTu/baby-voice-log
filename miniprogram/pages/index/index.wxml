@@ -490,7 +490,7 @@
       <view class="batch-rows-wrap">
         <view wx:for="{{batchRows}}" wx:key="uid" class="batch-row-card">
           <view class="batch-row-top">
-            <text class="batch-idx">第{{index + 1}}条</text>
+            <text class="batch-idx">第{{index + 1}}条{{item.date && item.date !== batchDate ? ' (' + item.date + ')' : ''}}</text>
             <picker mode="selector" range="{{categoryOptions}}" range-key="label" value="{{item.catIndex}}" data-idx="{{index}}" bindchange="onBatchRowCatChange">
               <view class="batch-mini-pick">{{categoryOptions[item.catIndex].label}} ▾</view>
             </picker>

@@ -1777,7 +1777,7 @@
       return `
       <div class="batch-row-card" data-batch-idx="${idx}">
         <div class="batch-row-top">
-          <strong style="color:#84726A">第${idx + 1}条</strong>
+          <strong style="color:#84726A">第${idx + 1}条${row.date && row.date !== els.batchDate.value ? ` (${escapeHtml(row.date.slice(5))})` : ''}</strong>
           <select data-batch-field="category" data-batch-idx="${idx}">
             ${BATCH_CATS.map((c) => `<option value="${c.id}" ${row.category === c.id ? 'selected' : ''}>${c.label}</option>`).join('')}
           </select>
@@ -2803,8 +2803,8 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!sessionStorage.getItem('sw_reloaded_v14')) {
-          sessionStorage.setItem('sw_reloaded_v14', '1');
+        if (!sessionStorage.getItem('sw_reloaded_v15')) {
+          sessionStorage.setItem('sw_reloaded_v15', '1');
           window.location.reload();
         }
       });
